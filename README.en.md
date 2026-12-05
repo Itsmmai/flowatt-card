@@ -1,0 +1,169 @@
+# Flowatt
+
+🇳🇱 [Nederlands](README.md) · 🇬🇧 English
+
+> [!WARNING]
+> **Alpha release.** This card was built for one specific setup (Sigenergy home battery, evcc, dynamic energy contract, P1/water meter) and is only now being made generic. Expect rough edges: empty blocks when an entity is missing, options that may still change, and few error messages. Use at your own risk and report problems via *Issues*.
+>
+> The card's interface is **Dutch only** for now. Every entity must be configured yourself; nothing is auto-detected except the weather entity and the per-device list from the Energy dashboard.
+
+An energy dashboard for Home Assistant in a single card, built for a wall tablet (iPad/Android) and phone. Every block can be switched on and off, reordered, or placed on its own on another dashboard.
+
+**Blocks**
+
+| Block | Contents |
+|---|---|
+| `header` | Title, 4-day weather forecast and clock |
+| `flow` | Live energy flows (solar, grid, home battery, EV charger → house), with popups: **Huis** (house) → power usage per device, **Thuisaccu** (home battery) → gauges, energy statistics (day/week/month) and the last 24 hours |
+| `car` | Car: battery, range, charging power, charge plan and evcc mode buttons |
+| `solar` | Solar forecast today/tomorrow with actual yield, irradiance and reliability |
+| `prices` | Dynamic electricity prices per 15 minutes (today/tomorrow), tap for the price at a given time |
+| `usage` | Today: net electricity usage, electricity balance, gas usage and gas cost |
+| `water` | Water usage per day (7/30 days) with live flow |
+| `gas` | Gas usage per day (7/30 days) with price or outside temperature as a line |
+
+## Installation
+
+### Via the Marketplace (Home Assistant 2026.11+) or HACS
+1. **Settings → Marketplace** (or HACS) → ⋮ → **Add from link / Custom repository**.
+2. Paste `https://github.com/Itsmmai/flowatt-card`, type **Dashboard / Lovelace**.
+3. Install **Flowatt** and refresh the browser.
+
+### Manual
+1. Copy `dist/flowatt-card.js` to `/config/www/flowatt/`.
+2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.1.0`, type **JavaScript module**.
+
+## Usage
+
+### Full page
+Looks best in a **panel** view (one card across the full width):
+
+```yaml
+views:
+  - title: Energie
+    path: energie
+    type: panel
+    cards:
+      - type: custom:flowatt-card
+```
+
+Blocks can be switched on/off and reordered in the visual editor (checkboxes and ▲▼) or in YAML:
+
+```yaml
+type: custom:flowatt-card
+sections: [header, flow, car, solar, prices, usage, water]   # without gas
+```
+
+Blocks are automatically placed two side by side; `header` and `usage` are always full width, and a block left on its own also becomes full width. If `gas` is off, the gas tiles in `usage` disappear as well.
+
+### Separate cards
+Every block also exists as its own card:
+
+```yaml
+type: custom:flowatt-prices-card
+```
+
+`flowatt-header-card`, `-flow-card`, `-car-card`, `-solar-card`, `-prices-card`, `-usage-card` (option `gas: false`), `-water-card`, `-gas-card`.
+
+## Configuration
+
+There are **no default entities**: fill in the entities of your own installation. A block without entities stays empty; switch it off via `sections`. A minimal example:
+
+```yaml
+type: custom:flowatt-card
+sections: [header, flow, prices, usage]
+pv_power: sensor.pv_power
+grid_power: sensor.grid_power
+battery_power: sensor.battery_power
+battery_soc: sensor.battery_soc
+load_power: sensor.house_power
+price: sensor.electricity_price
+```
+
+### General
+| Option | Meaning |
+|---|---|
+| `sections` | List of blocks in order (see above) |
+| `show_footer` | Footer line with update time and status (`true`) |
+| `title`, `title_accent`, `subtitle` | Texts in the header |
+| `weather` | `weather.*` entity for the forecast (empty = the first one found) |
+| `battery_name` | Title of the battery popup (`Thuisaccu`) |
+| `irradiance_source` | Caption under the irradiance tile, e.g. `Buienradar` |
+
+### Colours
+| Option | Meaning |
+|---|---|
+| `theme` | Colour set: `regie` (default, dark blue), `nacht` (black, dimmed), `grafiet` (neutral dark), `licht` (light) or `ha` (follows your Home Assistant theme). Or automatic: `auto` (follows HA's light/dark mode) or `zon` (day/night via `sun.sun`). An entity is also allowed: an `input_select` with a set name as its state, or an `input_boolean` (on = night, off = day) |
+| `theme_day`, `theme_night` | Which set to use during the day and at night with `auto`, `zon` or an on/off entity (`licht` and `nacht`) |
+| `colors` | Override individual colours. Applies to all sets, or to one set only if you put it under the set name |
+
+All colours in the card, charts and popups come from the same set, so everything matches. Names you can override:
+`bg1`, `bg2`, `glow`, `panel`, `surface`, `deep`, `line`, `txt`, `mut`, `dim`, `green`, `yellow`, `red`, `cyan`, `orange`,
+`purple`, `teal`, `blue`, `slate`, `home`, `batt`, `gas`, `gas2`, `water`, `water2`.
+
+```yaml
+theme: zon            # light during the day, night after sunset
+theme_day: licht
+theme_night: nacht
+colors:
+  green: "#00c853"    # in all sets
+  nacht:
+    txt: "#b0b8c4"    # a bit softer, in the night set only
+```
+
+For a wall tablet you can also let an automation switch it, for example an `input_select.energie_thema`
+with the options `licht`, `nacht`, `grafiet` and `theme: input_select.energie_thema` in the card.
+
+### Energy flows (power in kW)
+| Option | Meaning |
+|---|---|
+| `pv_power` | Solar power |
+| `grid_power` | Grid power (+ = import, − = export) |
+| `battery_power` | Battery power (+ = charging) |
+| `battery_soc` | Home battery state of charge (%) |
+| `load_power` | Total house consumption |
+| `ems_mode` | Mode of the energy management system (display only) |
+
+### Car and charging
+`car_name` (make), `car_model`, `car_vehicle`, `car_color`, `car_image_entity` (an `image.*` entity) or `car_image`, `car_soc`, `car_range`, `car_fuel_range`, `charge_power` (kW), `charging`, `connected`, `plan_end`, `plan_time`, `session_energy`, `session_price`, `evcc_mode` (`select.*` with options `off`/`smart`/`now`).
+
+**evcc integration (recommended)**
+
+Requires: a running [evcc](https://evcc.io) and the **evcc integration for Home Assistant** ([marq24/ha-evcc](https://github.com/marq24/ha-evcc), installable via HACS/Marketplace). Then just pick the vehicle:
+
+```yaml
+type: custom:flowatt-card
+car_vehicle: select.evcc_wallbox_vehicle_name
+```
+
+From that name the card derives the loadpoint (`evcc_wallbox`) and fills in by itself: `car_soc`, `car_range`, `charge_power`, `charging`, `connected`, `plan_end`, `plan_time`, `session_energy`, `session_price` and `evcc_mode` (e.g. `sensor.evcc_wallbox_vehicle_soc`, `select.evcc_wallbox_mode`). Only entities that exist are used. Anything you fill in yourself always takes precedence, useful for e.g. a better range from the car's own integration or `car_fuel_range` (petrol, not in evcc). If the selected vehicle doesn't exist, the car block shows a message with a link to the integration.
+
+**Which car and which picture**
+- `car_vehicle`: the evcc vehicle selector, e.g. `select.evcc_wallbox_vehicle_name`. When set, make and model follow the car evcc sees at the charger (title "Ford Kuga" → **FORD** Kuga). Otherwise `car_name` and `car_model` apply.
+- Picture, in this order: `car_image` (your own path or URL, e.g. `/local/car.png`) → `car_image_entity` → automatic.
+- Automatic: without a picture of your own, the card looks up a picture by make + first word of the model at imagin.studio, optionally in colour `car_color` (English colour name, e.g. `blue`, `white`, `grey`). Your browser fetches that picture from there; only make, model and colour are sent. `car_image: none` turns this off, `car_image: auto` uses the automatic picture even when there is a `car_image_entity`. No picture found → a car icon.
+- These fields are also in the visual editor under **Auto**.
+
+### Prices and solar
+| Option | Meaning |
+|---|---|
+| `price` | Price sensor with attribute `prices: [{from, till, price}]` (e.g. Frank Energie), values in €/kWh |
+| `solar_forecast` | Forecast with attribute `timeseries` (evcc *Solar forecast*) |
+| `solar_today`, `solar_remaining`, `solar_tomorrow` | Forecast in kWh (e.g. Forecast.Solar) |
+| `pv_today` | Energy produced today |
+| `irradiance` | Irradiance (W/m²) |
+
+### Today, gas and water
+`grid_import_today`, `grid_export_today`, `power_cost_today`, `power_balance_today`, `gas_today`, `gas_price`, `gas_stat` (gas meter with statistics), `outside_temp`, `water_today` (m³), `water_flow` (L/min), `water_price`, `water_stat` (water meter with statistics).
+
+### Battery popup
+`soh`, `cell_temp`, `pcs_temp`, `grid_status`, `running_state`, `load_today`, `batt_in_today`, `batt_out_today`, and for the energy statistics the cumulative counters `acc_pv`, `acc_load`, `acc_grid_in`, `acc_grid_out`, `acc_batt_in`, `acc_batt_out`. Gauge scale: `pv_max` (kW).
+
+### Power usage popup
+The device list comes automatically from **Settings → Energy → Individual devices**, including the hierarchy ("upstream device"). Without Energy settings the card uses `consumers: [{entity, name, icon}]`. `consumers_max` sets how many devices the popup shows, `standby_power` shows standby consumption.
+
+## Development
+A single file without a build step: `dist/flowatt-card.js`. Test with `npm install && npm test` (syntax check plus a smoke test with a fake HA). A new version: bump `FW_VERSION`, update `CHANGELOG.md` and run **Actions → Release → Run workflow**. Versions below 1.0 are published as alpha/pre-release.
+
+## License
+MIT

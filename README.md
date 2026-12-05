@@ -1,9 +1,11 @@
 # Flowatt
 
+🇳🇱 Nederlands · 🇬🇧 [English](README.en.md)
+
 > [!WARNING]
 > **Alpha-versie.** Deze kaart is gebouwd voor één specifieke installatie (Sigenergy-accu, evcc, dynamisch contract, P1/watermeter) en wordt nu pas algemeen gemaakt. Verwacht ruwe randjes: lege blokken als een entiteit ontbreekt, opties die nog veranderen en weinig foutmeldingen. Gebruik op eigen risico en meld problemen via *Issues*.
 >
-> *English: alpha release, Dutch-only UI, built for one specific setup. Expect breaking changes. Every entity must be configured yourself; nothing is auto-detected except the weather entity and the per-device list from the Energy dashboard.*
+> *English: see [README.en.md](README.en.md).*
 
 Een energiedashboard voor Home Assistant in één kaart, gebouwd voor een wandtablet (iPad/Android) en telefoon. Alle blokken kun je aan- en uitzetten, verschuiven, of los op een ander dashboard plaatsen.
 

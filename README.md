@@ -68,7 +68,9 @@ type: custom:flowatt-prices-card
 
 ## Instellingen
 
-Er zijn **geen standaard-entiteiten**: vul zelf de entiteiten van jouw installatie in. Een blok zonder entiteiten blijft leeg; zet het dan uit via `sections`. Een minimaal voorbeeld:
+Er zijn **geen standaard-entiteiten**: vul zelf de entiteiten van jouw installatie in. Een blok zonder entiteiten blijft leeg; zet het dan uit via `sections`.
+
+De makkelijkste manier is de **visuele editor**: onder **Entiteiten** staat per blok dat aan staat een uitklaplijst met zoekvelden. Typ een deel van de naam of het entiteit-id en kies. Alleen lijsten (`consumers`, `lights`, `calendars`) en `colors` gaan via YAML. In YAML ziet een minimaal voorbeeld er zo uit:
 
 ```yaml
 type: custom:flowatt-card

@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { window, document, customElements, HTMLElement } = parseHTML("<html><body></body></html>");
-Object.assign(globalThis, { window, document, customElements, HTMLElement,
+Object.assign(globalThis, { window, document, customElements, HTMLElement, Event: window.Event, CustomEvent: window.CustomEvent,
   requestAnimationFrame: (f) => setTimeout(f, 0), cancelAnimationFrame: clearTimeout });
 window.customCards = [];
 
@@ -73,6 +73,17 @@ for (const k of ["header", "flow", "car", "solar", "prices", "usage", "water", "
   try { ed.setConfig({ car_name: "<x>" }); ed.hass = hass;
     if (!ed.querySelector('input[data-f="car_model"]')) throw new Error("geen autovelden");
     console.log("ok   editor"); } catch (e) { fail++; console.log(`FOUT editor: ${e.message}`); } }
+// entiteitkiezers: alleen voor blokken die aan staan, wijziging komt in de config
+{ const ed = document.createElement("flowatt-card-editor"); document.body.appendChild(ed);
+  try { let got = null; ed.addEventListener("config-changed", (e) => { got = e.detail.config; });
+    ed.setConfig({ sections: ["flow", "prices"], pv_power: "sensor.oud" }); ed.hass = hass;
+    const inp = ed.querySelector('[data-ent="pv_power"] input');
+    if (!inp || inp.value !== "sensor.oud") throw new Error("geen veld voor pv_power");
+    if (ed.querySelector('[data-ent="water_flow"]')) throw new Error("waterveld zichtbaar terwijl blok uit staat");
+    if (!ed.querySelector('[data-ent="price"] datalist option')) throw new Error("geen suggesties");
+    inp.value = "sensor.nieuw"; inp.dispatchEvent(new Event("change"));
+    if (got?.pv_power !== "sensor.nieuw") throw new Error("wijziging niet doorgegeven");
+    console.log("ok   editor entiteiten"); } catch (e) { fail++; console.log(`FOUT editor entiteiten: ${e.message}`); } }
 await wait(300);
 if (errs.length) { fail += errs.length; console.log("async fouten:", errs.slice(0, 5)); }
 console.log(fail ? `${fail} fout(en)` : "alles ok");

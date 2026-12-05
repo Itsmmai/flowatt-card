@@ -32,7 +32,7 @@ Een energiedashboard voor Home Assistant in één kaart, gebouwd voor een wandta
 
 ### Handmatig
 1. Kopieer `dist/flowatt-card.js` naar `/config/www/flowatt/`.
-2. Voeg een resource toe: **Instellingen → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.1.0`, type **JavaScript module**.
+2. Voeg een resource toe: **Instellingen → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.0`, type **JavaScript module**.
 
 ## Gebruik
 

@@ -1875,17 +1875,17 @@ const FW_ENTITY_GROUPS = [
     ["acc_grid_in", "Teller netafname", FW_S], ["acc_grid_out", "Teller teruglevering", FW_S],
     ["acc_batt_in", "Teller accu laden", FW_S], ["acc_batt_out", "Teller accu ontladen", FW_S],
   ]],
-  ["flow", "Huis-popup", [["standby_power", "Sluimerverbruik", FW_S]]],
+  ["flow", "Huis-popup", [["load_power", "Verbruik huis (kW)", FW_S], ["standby_power", "Sluimerverbruik", FW_S]]],
   ["car", "Auto & laden", [
     ["car_image_entity", "Foto-entiteit", ["image"]], ["car_soc", "Laadstand auto (%)", FW_S],
     ["car_range", "Actieradius", FW_S], ["car_fuel_range", "Actieradius brandstof", FW_S],
     ["charge_power", "Laadvermogen (kW)", FW_S], ["charging", "Laden", ["binary_sensor", "sensor"]],
     ["connected", "Aangesloten", ["binary_sensor", "sensor"]], ["plan_end", "Laadplan klaar", FW_S],
     ["plan_time", "Laadplan tijd", FW_S], ["session_energy", "Sessie-energie", FW_S],
-    ["session_price", "Sessieprijs", FW_S], ["evcc_mode", "Laadmodus", ["select", "input_select"]],
+    ["session_price", "Sessieprijs", FW_S], ["evcc_mode", "Laadmodus (select met off/smart/now)", ["select"]],
   ], "Met een evcc-voertuig (hierboven bij Auto) vult de kaart deze zelf in. Alleen invullen om iets te overschrijven."],
   ["solar", "Zonneprognose", [
-    ["solar_forecast", "Prognose (evcc, timeseries)", FW_S], ["solar_today", "Prognose vandaag (kWh)", FW_S],
+    ["pv_power", "Zonnevermogen nu (lijn werkelijk)", FW_S], ["solar_forecast", "Prognose (evcc, timeseries)", FW_S], ["solar_today", "Prognose vandaag (kWh)", FW_S],
     ["solar_remaining", "Prognose rest van vandaag", FW_S], ["solar_tomorrow", "Prognose morgen", FW_S],
     ["pv_today", "Opgewekt vandaag", FW_S], ["irradiance", "Instraling (W/m²)", FW_S],
   ]],
@@ -1900,7 +1900,7 @@ const FW_ENTITY_GROUPS = [
     ["water_price", "Waterprijs", FW_S], ["water_stat", "Watermeter (met statistiek)", FW_S],
   ]],
   ["gas", "Gas", [
-    ["gas_stat", "Gasmeter (met statistiek)", FW_S], ["gas_price", "Gasprijs", FW_S], ["outside_temp", "Buitentemperatuur", FW_S],
+    ["gas_stat", "Gasmeter (met statistiek)", FW_S], ["gas_today", "Gas vandaag", FW_S], ["gas_price", "Gasprijs", FW_S], ["outside_temp", "Buitentemperatuur", FW_S],
   ]],
 ];
 const fwEsc = (t) => String(t ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
@@ -1926,17 +1926,19 @@ class FWEditor extends HTMLElement {
     if (customElements.whenDefined) await Promise.race([customElements.whenDefined("ha-entity-picker"), new Promise((r) => setTimeout(r, 5000))]);
     if (customElements.get("ha-entity-picker")) this._render();
   }
-  _picker(slot, k, domains, filter, ph) {
+  _picker(slot, k, domains, filter, ph, label) {
     if (customElements.get("ha-entity-picker")) {
       const p = document.createElement("ha-entity-picker");
       p.hass = this._hass; p.value = this._c?.[k] || ""; p.includeDomains = domains; p.allowCustomEntity = true;
       if (filter) p.entityFilter = filter;
+      p.setAttribute("aria-label", label || k);
       p.addEventListener("value-changed", (ev) => { if ((ev.detail?.value || "") !== (this._c?.[k] || "")) this._patch({ [k]: ev.detail?.value || "" }); });
       slot.appendChild(p);
       return;
     }
     // terugval: tekstveld met suggesties uit de bestaande entiteiten
     const i = document.createElement("input"); i.placeholder = ph || `${domains[0]}.…`; i.value = this._c?.[k] || "";
+    i.setAttribute("aria-label", label || k);
     const ids = Object.keys(this._hass?.states || {}).filter((id) => domains.includes(id.split(".")[0]) && (!filter || filter({ ...this._hass.states[id], entity_id: id }))).sort();
     if (ids.length) {
       const dl = document.createElement("datalist"); dl.id = `fw-dl-${k}`;
@@ -2015,11 +2017,11 @@ class FWEditor extends HTMLElement {
     </div>`;
     this.querySelectorAll("input[data-f]").forEach((el) => el.addEventListener("change", () => this._patch({ [el.dataset.f]: el.value.trim() })));
     this.querySelectorAll("[data-pick]").forEach((slot) => this._picker(slot, slot.dataset.pick, ["select"],
-      (st) => st.entity_id.endsWith("_vehicle_name"), "select.evcc_wallbox_vehicle_name"));
+      (st) => st.entity_id.endsWith("_vehicle_name"), "select.evcc_wallbox_vehicle_name", "evcc-voertuig"));
     this.querySelectorAll("[data-ent]").forEach((slot) => {
       const [, , fields] = FW_ENTITY_GROUPS[+slot.dataset.g];
       const f = fields.find(([k]) => k === slot.dataset.ent);
-      this._picker(slot, f[0], f[2]);
+      this._picker(slot, f[0], f[2], null, null, f[1]);
     });
     this._open = this._open || new Set();
     this.querySelectorAll("details[data-g]").forEach((d) => d.addEventListener("toggle", () => {

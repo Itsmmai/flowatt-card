@@ -31,7 +31,7 @@ An energy dashboard for Home Assistant in a single card, built for a wall tablet
 
 ### Manual
 1. Copy `dist/flowatt-card.js` to `/config/www/flowatt/`.
-2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.1.0`, type **JavaScript module**.
+2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.0`, type **JavaScript module**.
 
 ## Usage
 
@@ -67,7 +67,9 @@ type: custom:flowatt-prices-card
 
 ## Configuration
 
-There are **no default entities**: fill in the entities of your own installation. A block without entities stays empty; switch it off via `sections`. A minimal example:
+There are **no default entities**: fill in the entities of your own installation. A block without entities stays empty; switch it off via `sections`.
+
+The easiest way is the **visual editor**: under **Entities** (Entiteiten) each enabled block has a collapsible list of search fields. Type part of the name or entity id and pick one. Only lists (`consumers`, `lights`, `calendars`) and `colors` need YAML. In YAML a minimal example looks like this:
 
 ```yaml
 type: custom:flowatt-card

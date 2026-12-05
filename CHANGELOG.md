@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.0 (alpha)
+- Visuele editor: entiteiten kiezen met zoekvelden, per blok in een uitklaplijst (alleen blokken die aan staan), met teller hoeveel er ingevuld zijn. Valt terug op tekstvelden met suggesties als de kiezer van HA niet beschikbaar is.
+
 ## 0.1.0 (alpha)
 - Eerste versie onder de naam **Flowatt** (voorheen EnergieRegie 0.10.0). Kaarttype `custom:flowatt-card`, losse kaarten `custom:flowatt-<blok>-card`.
 

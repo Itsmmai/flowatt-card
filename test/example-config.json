@@ -1,0 +1,15 @@
+{
+  "weather": "weather.home",
+  "pv_power": "sensor.pv_power",
+  "grid_power": "sensor.grid_power",
+  "battery_power": "sensor.battery_power",
+  "battery_soc": "sensor.battery_soc",
+  "load_power": "sensor.load_power",
+  "price": "sensor.electricity_price",
+  "car_soc": "sensor.car_soc",
+  "gas_today": "sensor.gas_today",
+  "water_today": "sensor.water_today",
+  "battery_name": "Thuisaccu",
+  "irradiance_source": "Buienradar",
+  "consumers": [{ "entity": "sensor.fridge_power", "name": "Koelkast", "icon": "mdi:fridge-outline" }]
+}

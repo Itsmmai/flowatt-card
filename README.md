@@ -32,7 +32,7 @@ Een energiedashboard voor Home Assistant in één kaart, gebouwd voor een wandta
 
 ### Handmatig
 1. Kopieer `dist/flowatt-card.js` naar `/config/www/flowatt/`.
-2. Voeg een resource toe: **Instellingen → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.0`, type **JavaScript module**.
+2. Voeg een resource toe: **Instellingen → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.1`, type **JavaScript module**.
 
 ## Gebruik
 
@@ -164,6 +164,28 @@ De kaart leidt uit die naam het laadpunt af (`evcc_wallbox`) en vult zelf in: `c
 
 ### Stroomverbruik-popup
 De apparatenlijst komt automatisch uit **Instellingen → Energie → Individuele apparaten**, inclusief de hiërarchie ("valt onder"). Zonder Energie-instellingen gebruikt de kaart `consumers: [{entity, name, icon}]`. `consumers_max` bepaalt hoeveel apparaten de popup toont, `standby_power` toont sluimerverbruik.
+
+## Meldingen (blueprints)
+De kaart werkt alleen als er een dashboard openstaat, dus meldingen verstuurt Home Assistant zelf via een automatisering. In de map [`blueprints/`](blueprints/) staan kant-en-klare blueprints.
+
+### Waterlek
+[![Blueprint importeren](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FItsmmai%2Fflowatt-card%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fflowatt%2Fwaterlek.yaml)
+
+Stuurt een melding via een notify-dienst naar keuze (bv. `notify.mobile_app_telefoon`, `notify.pushover`) bij:
+- **continu doorstromen**: doorstroming langer dan *x* minuten boven *y* L/min (standaard 30 min, 0,5 L/min);
+- **geen nulmoment**: *z* uur lang geen enkel moment zonder waterverbruik (standaard uit; 3–4 uur vangt een doorlopend toilet);
+- **bestaande lek-sensor**: een lekmelder of de lekdetectie van je watermeter gaat aan (bv. *Continuous flow leak*, *Micro leak* van een WaterP1). Alleen die gebruiken? Zet de duur van continu doorstromen op 0.
+
+Zolang het lek doorgaat komt er een herinnering (standaard elk uur, 0 = uit) en zodra het water weer stilstaat een bericht "Water gestopt" (uit te zetten). Verder: een korte stilteperiode na afloop (standaard 15 min), entiteiten waarmee je de controle pauzeert (bv. "tuin sproeien") en ruimte voor extra acties, zoals een `alert`-helper aanzetten of een kraan dichtdraaien. Nodig: een doorstromingssensor in L/min (dezelfde als `water_flow` van de kaart) en Home Assistant 2024.10 of nieuwer.
+
+**Alerters.** In plaats van (of naast) een gewone melding kan de blueprint ook:
+- een handmatig **Alert Redux**-alert afvuren (`alert_redux.fire`, met `fire_data.reden` en `fire_data.bericht`) en beëindigen als het voorbij is. Alert Redux regelt dan herinneringen, bevestigen en snoozen; maak in Alert Redux een alert van het type *handmatig* met bijvoorbeeld als bericht `{{ fire_data.bericht }}`;
+- een **statustekst** bijhouden in een `input_text`-helper, bijvoorbeeld voor de **AlertTicker**-kaart. Zolang er een lek is staat het bericht erin, daarna "Geen lek". In AlertTicker: `entity: input_text.…`, `operator: not_contains`, `state: Geen lek`, `message: "{state}"`.
+
+De meldingsdienst mag dan leeg blijven. Andere alerters (Alert2, HA `alert`) koppel je via de extra acties.
+
+Handmatig importeren: **Instellingen → Automatiseringen → Blueprints → Blueprint importeren** en plak
+`https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/waterlek.yaml`.
 
 ## Ontwikkeling
 Eén bestand zonder build-stap: `dist/flowatt-card.js`. Testen met `npm install && npm test` (syntaxcontrole plus een rooktest met nep-HA). Een nieuwe versie: hoog `FW_VERSION` op, werk `CHANGELOG.md` bij en start **Actions → Release → Run workflow**. Versies onder 1.0 worden als alpha/pre-release gepubliceerd.

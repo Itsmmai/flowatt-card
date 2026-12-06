@@ -31,7 +31,7 @@ An energy dashboard for Home Assistant in a single card, built for a wall tablet
 
 ### Manual
 1. Copy `dist/flowatt-card.js` to `/config/www/flowatt/`.
-2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.0`, type **JavaScript module**.
+2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.1`, type **JavaScript module**.
 
 ## Usage
 
@@ -163,6 +163,28 @@ From that name the card derives the loadpoint (`evcc_wallbox`) and fills in by i
 
 ### Power usage popup
 The device list comes automatically from **Settings → Energy → Individual devices**, including the hierarchy ("upstream device"). Without Energy settings the card uses `consumers: [{entity, name, icon}]`. `consumers_max` sets how many devices the popup shows, `standby_power` shows standby consumption.
+
+## Notifications (blueprints)
+The card only runs while a dashboard is open, so notifications are sent by Home Assistant itself through an automation. Ready-made blueprints live in [`blueprints/`](blueprints/) (their texts are in Dutch).
+
+### Water leak
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FItsmmai%2Fflowatt-card%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fflowatt%2Fwaterlek.yaml)
+
+Sends a notification through a notify service of your choice (e.g. `notify.mobile_app_phone`, `notify.pushover`) on:
+- **continuous flow**: flow above *y* L/min for more than *x* minutes (default 30 min, 0.5 L/min);
+- **no zero moment**: *z* hours without a single moment of zero flow (off by default; 3–4 hours catches a running toilet);
+- **existing leak sensor**: a leak detector or your water meter's own leak detection turns on (e.g. *Continuous flow leak*, *Micro leak* of a WaterP1). Only want that? Set the continuous-flow duration to 0.
+
+While the leak continues a reminder is sent (hourly by default, 0 = off), and a "water stopped" message once the flow stops (can be turned off). Also: a short quiet period afterwards (default 15 min), entities that pause the check (e.g. "watering the garden") and room for extra actions, such as turning on an `alert` helper or closing a valve. Requires a flow sensor in L/min (the same as the card's `water_flow`) and Home Assistant 2024.10 or later.
+
+**Alerters.** Instead of (or next to) a plain notification the blueprint can also:
+- fire a manual **Alert Redux** alert (`alert_redux.fire`, with `fire_data.reden` and `fire_data.bericht`) and dismiss it when it's over. Alert Redux then handles reminders, acknowledging and snoozing; create a *manual* alert in Alert Redux with e.g. `{{ fire_data.bericht }}` as message;
+- keep a **status text** in an `input_text` helper, for instance for the **AlertTicker** card. While there's a leak it holds the message, afterwards "Geen lek". In AlertTicker: `entity: input_text.…`, `operator: not_contains`, `state: Geen lek`, `message: "{state}"`.
+
+The notify service can then be left empty. Other alerters (Alert2, HA `alert`) can be hooked up through the extra actions.
+
+Manual import: **Settings → Automations → Blueprints → Import blueprint** and paste
+`https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/waterlek.yaml`.
 
 ## Development
 A single file without a build step: `dist/flowatt-card.js`. Test with `npm install && npm test` (syntax check plus a smoke test with a fake HA). A new version: bump `FW_VERSION`, update `CHANGELOG.md` and run **Actions → Release → Run workflow**. Versions below 1.0 are published as alpha/pre-release.

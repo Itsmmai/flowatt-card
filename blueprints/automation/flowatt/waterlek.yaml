@@ -441,7 +441,7 @@ actions:
                   {% set s = states(flow_entity) %}
                   {% if reden == 'sensor' %}{{ leak_list | select('is_state', 'off') | list | count == leak_list | count }}
                   {%- elif reden == 'continu' %}{{ s | is_number and s | float <= threshold | float(0) }}
-                  {%- elif reden == 'meter' %}{{ s | is_number and s | float > 0 }}
+                  {%- elif reden == 'meter' %}{{ (s | is_number and s | float > 0) or leak_list | select('is_state', 'on') | list | count > 0 }}
                   {%- else %}{{ s | is_number and s | float == 0 }}{% endif %}
                 timeout:
                   minutes: "{{ repeat_min | int(0) if repeat_min | int(0) > 0 else 10080 }}"
@@ -507,7 +507,11 @@ actions:
               default: !input resolved_actions
         - if:
             - condition: template
-              value_template: "{{ send_resolved and svc | trim != '' }}"
+              # bij een storing alleen "meet weer" als de meter echt weer meet (niet als een lek-sensor het wachten afbrak)
+              value_template: >-
+                {% set s = states(flow_entity) %}
+                {{ send_resolved and svc | trim != ''
+                   and (not is_meter or (s | is_number and s | float > 0)) }}
           then:
             - action: "{{ svc | trim }}"
               continue_on_error: true
@@ -518,7 +522,8 @@ actions:
                   {% if reden == 'meter' %}De watermeter meet weer waterverbruik.
                   {%- elif reden == 'sensor' %}De lekdetectie meldt geen lek meer (na ongeveer {{ m }} minuten).
                   {%- else %}Het water staat weer stil (na ongeveer {{ m }} minuten).{% endif %}
+        # stilteperiode alleen na een lek; na een storing meteen door (een lek-sensor kan het wachten hebben afgebroken)
         - delay:
-            minutes: "{{ cooldown | int(0) }}"
+            minutes: "{{ 0 if is_meter else cooldown | int(0) }}"
         # na de stilteperiode opnieuw kijken: wat in die tijd begon, wordt alsnog gemeld
         - sequence: *recheck

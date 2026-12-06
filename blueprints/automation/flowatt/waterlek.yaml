@@ -11,7 +11,8 @@ blueprint:
       (bv. een doorlopend toilet of een lekkende kraan).
 
 
-    Na een melding volgt een stilteperiode, zodat je niet elke minuut een bericht krijgt.
+    Zolang het lek doorgaat volgt een herinnering (standaard elk uur), en een bericht zodra het water weer stilstaat.
+    Daarna een korte stilteperiode, zodat steeds kort stoppen en weer lopen geen reeks meldingen geeft.
     Hoort bij de Flowatt-kaart, maar werkt met elke doorstromingssensor in L/min.
   domain: automation
   author: Itsmmai
@@ -97,10 +98,30 @@ blueprint:
           default: "💧 Mogelijk waterlek"
           selector:
             text:
+        repeat_minutes:
+          name: Herhalen
+          description: >-
+            Zolang het lek doorgaat elke zoveel minuten opnieuw melden. 0 = niet herhalen (alleen de eerste melding).
+          default: 60
+          selector:
+            number:
+              min: 0
+              max: 1440
+              step: 5
+              unit_of_measurement: min
+              mode: box
+        notify_resolved:
+          name: Melden als het voorbij is
+          description: Een bericht sturen zodra het water weer stopt (onder de drempel, of bij "geen nulmoment" weer op 0).
+          default: true
+          selector:
+            boolean:
         cooldown_minutes:
           name: Stilteperiode
-          description: Na een melding zo lang geen nieuwe melding sturen.
-          default: 60
+          description: >-
+            Nadat een lek voorbij is zo lang geen nieuwe lekmelding sturen,
+            tegen een reeks meldingen als het water steeds kort stopt en weer gaat lopen.
+          default: 15
           selector:
             number:
               min: 0
@@ -111,12 +132,19 @@ blueprint:
         extra_actions:
           name: Extra acties
           description: >-
-            Optioneel. Wordt na de melding uitgevoerd, bv. een alert-helper aanzetten, een lamp laten knipperen
+            Optioneel. Wordt na de eerste melding uitgevoerd, bv. een alert-helper aanzetten, een lamp laten knipperen
             of een hoofdkraan dichtdraaien. Beschikbare variabelen: reden ("continu" of "geen_nul") en bericht.
           default: []
           selector:
             action:
+        resolved_actions:
+          name: Extra acties als het voorbij is
+          description: Optioneel. Wordt uitgevoerd zodra het lek voorbij is, bv. de alert-helper weer uitzetten.
+          default: []
+          selector:
+            action:
 
+# single: zolang een lek loopt (en tijdens de stilteperiode) worden nieuwe triggers genegeerd
 mode: single
 max_exceeded: silent
 
@@ -141,14 +169,21 @@ triggers:
 variables:
   pause: !input pause_entities
   title: !input notify_title
+  threshold: !input flow_threshold
+  repeat_min: !input repeat_minutes
+  send_resolved: !input notify_resolved
   cooldown: !input cooldown_minutes
   reden: "{{ trigger.id }}"
-  flow_now: "{{ states(flow_entity) | float(0) | round(1) }}"
+  # moment waarop het lek (vermoedelijk) begon: trigger min de wachttijd
+  leak_start: >-
+    {{ (now() - timedelta(minutes=flow_min | float(0))) if trigger.id == 'continu'
+       else (now() - timedelta(hours=zero_hours | float(0))) }}
   bericht: >-
+    {% set f = states(flow_entity) | float(0) | round(1) %}
     {% if trigger.id == 'continu' %}
-    Het water loopt al {{ flow_min | int }} minuten onafgebroken ({{ flow_now }} L/min nu).
+    Het water loopt al {{ flow_min | int }} minuten onafgebroken ({{ f }} L/min nu).
     {% else %}
-    Al {{ zero_hours }} uur geen enkel moment zonder waterverbruik ({{ flow_now }} L/min nu).
+    Al {{ zero_hours }} uur geen enkel moment zonder waterverbruik ({{ f }} L/min nu).
     Mogelijk een doorlopend toilet of lekkende kraan.
     {% endif %}
 
@@ -166,5 +201,42 @@ actions:
       message: "{{ bericht }}"
   - choose: []
     default: !input extra_actions
+
+  # wachten tot het voorbij is; tussendoor herhalen. Alleen een echt getal telt als "voorbij",
+  # zodat een sensor die even 'unavailable' is geen onterecht "opgelost" geeft.
+  - repeat:
+      sequence:
+        - wait_template: >-
+            {% set s = states(flow_entity) %}
+            {{ s | is_number and (s | float <= threshold | float(0) if reden == 'continu' else s | float == 0) }}
+          timeout:
+            minutes: "{{ repeat_min | int(0) if repeat_min | int(0) > 0 else 10080 }}"
+          continue_on_timeout: true
+        - if:
+            - condition: template
+              value_template: "{{ not wait.completed and repeat_min | int(0) > 0 }}"
+          then:
+            - action: !input notify_service
+              data:
+                title: "{{ title }}"
+                message: >-
+                  Nog steeds: water loopt al {{ ((now() - (leak_start | as_datetime)).total_seconds() / 60) | int }} minuten
+                  ({{ states(flow_entity) | float(0) | round(1) }} L/min nu).
+      until:
+        - condition: template
+          value_template: "{{ wait.completed }}"
+
+  - if:
+      - condition: template
+        value_template: "{{ send_resolved }}"
+    then:
+      - action: !input notify_service
+        data:
+          title: "✅ Water gestopt"
+          message: >-
+            Het water staat weer stil (na ongeveer
+            {{ ((now() - (leak_start | as_datetime)).total_seconds() / 60) | int }} minuten).
+  - choose: []
+    default: !input resolved_actions
   - delay:
       minutes: "{{ cooldown | int(0) }}"

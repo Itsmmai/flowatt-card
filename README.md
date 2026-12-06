@@ -32,7 +32,7 @@ Een energiedashboard voor Home Assistant in één kaart, gebouwd voor een wandta
 
 ### Handmatig
 1. Kopieer `dist/flowatt-card.js` naar `/config/www/flowatt/`.
-2. Voeg een resource toe: **Instellingen → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.3`, type **JavaScript module**.
+2. Voeg een resource toe: **Instellingen → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.4`, type **JavaScript module**.
 
 ## Gebruik
 
@@ -188,6 +188,13 @@ De meldingsdienst mag dan leeg blijven. Andere alerters (Alert2, HA `alert`) kop
 
 Handmatig importeren: **Instellingen → Automatiseringen → Blueprints → Blueprint importeren** en plak
 `https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/waterlek.yaml`.
+
+### Hoog stroomverbruik
+[![Blueprint importeren](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FItsmmai%2Fflowatt-card%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fflowatt%2Fstroomverbruik.yaml)
+
+Stuurt een melding als het vermogen langer dan *x* minuten boven *y* watt blijft (standaard 10 min, 5000 W), bijvoorbeeld een vergeten kachel of oven, of een netafname die de hoofdzekering nadert. Werkt met elke vermogenssensor in W of kW: de netafname van je slimme meter of het totale huisverbruik (de eenheid wordt automatisch herkend).
+
+Het telt pas als voorbij als het verbruik een paar minuten onder de drempel blijft (standaard 5 min), zodat een oven die aan en uit schakelt geen reeks meldingen geeft. Verder hetzelfde als bij Waterlek: herinnering (standaard elk half uur), bericht "✅ Stroomverbruik weer normaal", stilteperiode, pauze-entiteiten (bv. "auto laden"), extra acties, Alert Redux en een statustekst (ok-tekst "Verbruik normaal"). Opnieuw controleren gebeurt na de stilteperiode, na een herstart of herladen en als een pauze eindigt.
 
 ## Ontwikkeling
 Eén bestand zonder build-stap: `dist/flowatt-card.js`. Testen met `npm install && npm test` (syntaxcontrole plus een rooktest met nep-HA). Een nieuwe versie: hoog `FW_VERSION` op, werk `CHANGELOG.md` bij en start **Actions → Release → Run workflow**. Versies onder 1.0 worden als alpha/pre-release gepubliceerd.

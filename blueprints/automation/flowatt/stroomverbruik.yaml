@@ -1,0 +1,455 @@
+blueprint:
+  name: Flowatt – Hoog stroomverbruik
+  description: >-
+    Stuurt een melding als het stroomverbruik langer dan een ingestelde tijd boven een drempel blijft,
+    bijvoorbeeld een kachel of oven die vergeten is, of een netafname die de hoofdzekering nadert.
+
+
+    Werkt met elke vermogenssensor in W of kW: de netafname van je slimme meter (P1) of het totale
+    huisverbruik. De eenheid wordt automatisch herkend; de drempel geef je op in watt.
+
+
+    Zolang het verbruik hoog blijft volgt een herinnering (standaard elk half uur), en een bericht zodra het
+    een paar minuten onder de drempel is gebleven. Daarna een korte stilteperiode, zodat steeds kort zakken en
+    weer stijgen geen reeks meldingen geeft. Na de stilteperiode, na een herstart of herladen en als een pauze
+    eindigt, wordt opnieuw gecontroleerd, zodat hoog verbruik dat in die tijd begon alsnog gemeld wordt.
+    Een melding die nog openstond (bv. na herladen of een herstart) wordt dan ook netjes afgerond.
+    Hoort bij de Flowatt-kaart.
+  domain: automation
+  author: Itsmmai
+  source_url: https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/stroomverbruik.yaml
+  homeassistant:
+    min_version: 2025.4.0
+  input:
+    sensor_section:
+      name: Verbruik
+      icon: mdi:flash
+      input:
+        power_sensor:
+          name: Vermogen
+          description: >-
+            Sensor met het actuele vermogen in W of kW, bv. de netafname van je slimme meter of het totale
+            huisverbruik. Een sensor die bij teruglevering negatief wordt is ook goed.
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: power
+        power_threshold:
+          name: Drempel
+          description: Vermogen waarboven het verbruik als "hoog" telt.
+          default: 5000
+          selector:
+            number:
+              min: 100
+              max: 50000
+              step: 100
+              unit_of_measurement: W
+              mode: box
+        power_minutes:
+          name: Duur
+          description: Hoe lang het verbruik onafgebroken boven de drempel moet blijven voor een melding.
+          default: 10
+          selector:
+            number:
+              min: 1
+              max: 720
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        resolved_minutes:
+          name: Voorbij na
+          description: >-
+            Hoe lang het verbruik onder de drempel moet blijven voordat het als voorbij telt.
+            Voorkomt een "voorbij"-bericht als een apparaat even pauzeert (bv. een oven die aan en uit schakelt).
+          default: 5
+          selector:
+            number:
+              min: 0
+              max: 120
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        pause_entities:
+          name: Pauzeren als aan
+          description: >-
+            Optioneel. Geen melding zolang één van deze entiteiten aan staat (bv. een input_boolean "auto laden"
+            of de laadpaal-schakelaar), voor verbruik dat je verwacht.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: [input_boolean, switch, binary_sensor]
+    alert_section:
+      name: Alerters
+      icon: mdi:alarm-light
+      collapsed: true
+      input:
+        alert_redux_alerts:
+          name: Alert Redux-alert
+          description: >-
+            Optioneel. Een handmatig alert van Alert Redux. Bij hoog verbruik wordt het afgevuurd (alert_redux.fire,
+            met reden en bericht als fire_data), als het voorbij is beëindigd (alert_redux.dismiss). Herinneringen,
+            bevestigen en snoozen regelt Alert Redux dan zelf; zet "Herhalen" hieronder eventueel op 0.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: alert_redux
+        status_helpers:
+          name: Statustekst
+          description: >-
+            Optioneel. Een tekst-helper (input_text) die het actuele bericht bevat zolang het verbruik hoog is, en de
+            tekst hieronder als alles goed is. Handig voor een AlertTicker-kaart: operator "not_contains",
+            state = die tekst, bericht "{state}".
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: input_text
+        status_ok_text:
+          name: Statustekst als alles goed is
+          description: Komt in de tekst-helper zodra het voorbij is. Niet leeg laten (AlertTicker ziet leeg als "on").
+          default: Verbruik normaal
+          selector:
+            text:
+    notify_section:
+      name: Melding
+      icon: mdi:bell-ring
+      input:
+        notify_service:
+          name: Meldingsdienst
+          description: >-
+            De notify-dienst die de melding verstuurt, bv. notify.mobile_app_telefoon, notify.pushover
+            of notify.notify. Zie Ontwikkelhulpmiddelen → Acties voor de namen.
+            Leeg laten als je alleen Alert Redux of een statustekst gebruikt. Controleer de naam goed:
+            een dienst die niet bestaat stopt de automatisering (alert, statustekst en extra acties zijn dan al gedaan).
+          default: ""
+          selector:
+            text:
+        notify_title:
+          name: Titel
+          default: "⚡ Hoog stroomverbruik"
+          selector:
+            text:
+        repeat_minutes:
+          name: Herhalen
+          description: >-
+            Zolang het verbruik hoog blijft elke zoveel minuten opnieuw melden. 0 = niet herhalen (alleen de eerste melding).
+          default: 30
+          selector:
+            number:
+              min: 0
+              max: 1440
+              step: 5
+              unit_of_measurement: min
+              mode: box
+        notify_resolved:
+          name: Melden als het voorbij is
+          description: Een bericht sturen zodra het verbruik weer onder de drempel is gebleven.
+          default: true
+          selector:
+            boolean:
+        cooldown_minutes:
+          name: Stilteperiode
+          description: >-
+            Nadat het voorbij is zo lang wachten voor een nieuwe melding. Daarna wordt meteen gecontroleerd of het
+            verbruik weer hoog is.
+          default: 15
+          selector:
+            number:
+              min: 0
+              max: 1440
+              step: 5
+              unit_of_measurement: min
+              mode: box
+        extra_actions:
+          name: Extra acties
+          description: >-
+            Optioneel. Wordt na de eerste melding uitgevoerd, bv. een alert-helper aanzetten, een lamp laten knipperen
+            of een grote verbruiker uitschakelen. Beschikbare variabelen: reden ("hoog") en bericht.
+          default: []
+          selector:
+            action:
+        resolved_actions:
+          name: Extra acties als het voorbij is
+          description: Optioneel. Wordt uitgevoerd zodra het voorbij is, bv. de alert-helper weer uitzetten.
+          default: []
+          selector:
+            action:
+
+# single: één run tegelijk. Wat tijdens een lopende run (of de stilteperiode) gebeurt, wordt niet
+# vergeten: na afloop, na een herstart/herladen en als een pauze eindigt, wordt opnieuw gecontroleerd.
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  pw_entity: !input power_sensor
+  thr_w: !input power_threshold
+  pause_list: !input pause_entities
+
+triggers:
+  # vermogen omgerekend naar watt (sensor in W of kW); alleen een echt getal telt
+  - trigger: template
+    id: hoog
+    value_template: >-
+      {% set s = states(pw_entity) %}
+      {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
+      {{ s | is_number and s | float * k > thr_w | float(0) }}
+    for:
+      minutes: !input power_minutes
+  # opnieuw controleren: bij opstarten, na herladen van automatiseringen en als de laatste pauze eindigt
+  - trigger: homeassistant
+    id: recheck
+    event: start
+  - trigger: event
+    id: recheck
+    event_type: automation_reloaded
+  - trigger: template
+    id: recheck
+    value_template: "{{ pause_list | count > 0 and pause_list | select('is_state', 'on') | list | count == 0 }}"
+
+variables:
+  pause: !input pause_entities
+  pw_min: !input power_minutes
+  res_min: !input resolved_minutes
+  title: !input notify_title
+  repeat_min: !input repeat_minutes
+  send_resolved: !input notify_resolved
+  cooldown: !input cooldown_minutes
+  svc: !input notify_service
+  ar_alerts: !input alert_redux_alerts
+  status: !input status_helpers
+  status_ok: !input status_ok_text
+  # leeg = (nog) niet hoog; wordt bij "recheck" en na de stilteperiode opnieuw bepaald
+  reden: "{{ 'hoog' if trigger.id == 'hoog' else '' }}"
+
+conditions:
+  # gepauzeerd: de trigger "hoog" negeren; als de pauze eindigt volgt een recheck
+  - condition: template
+    value_template: "{{ trigger.id == 'recheck' or pause | select('is_state', 'on') | list | count == 0 }}"
+
+actions:
+  # Controle "nu" (bij recheck en na de stilteperiode):
+  # - gepauzeerd: niets doen;
+  # - verbruik nu boven de drempel: zo lang wachten als de ingestelde duur; blijft het hoog (en is er intussen
+  #   geen pauze), dan volgt de melding;
+  # - nog een melding open van een eerdere run (bv. afgebroken door herladen of een herstart) terwijl het
+  #   verbruik normaal is: na "Voorbij na" alsnog afronden (alert beëindigen, statustekst terug, enz.).
+  - if:
+      - condition: template
+        value_template: "{{ reden == '' }}"
+    then: &recheck
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ pause | select('is_state', 'on') | list | count > 0 }}"
+            sequence:
+              - variables:
+                  reden: ""
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {% set s = states(pw_entity) %}
+                  {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
+                  {{ s | is_number and s | float * k > thr_w | float(0) }}
+            sequence:
+              - wait_template: >-
+                  {% set s = states(pw_entity) %}
+                  {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
+                  {{ pause | select('is_state', 'on') | list | count > 0
+                     or not (s | is_number and s | float * k > thr_w | float(0)) }}
+                timeout:
+                  minutes: "{{ pw_min | int(1) }}"
+                continue_on_timeout: true
+              - variables:
+                  reden: >-
+                    {{ 'hoog' if not wait.completed and pause | select('is_state', 'on') | list | count == 0 else '' }}
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {% set s = states(pw_entity) %}
+                  {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
+                  {{ s | is_number and s | float * k <= thr_w | float(0)
+                     and (ar_alerts | reject('is_state', ['idle', 'unavailable', 'unknown']) | list | count > 0
+                          or status | reject('is_state', [status_ok, 'unavailable', 'unknown']) | list | count > 0) }}
+            sequence:
+              - wait_template: >-
+                  {% set s = states(pw_entity) %}
+                  {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
+                  {{ not (s | is_number and s | float * k <= thr_w | float(0)) }}
+                timeout:
+                  minutes: "{{ res_min | int(0) }}"
+                continue_on_timeout: true
+              - if:
+                  - condition: template
+                    value_template: "{{ not wait.completed }}"
+                then:
+                  - sequence: &cleanup
+                      - if:
+                          - condition: template
+                            value_template: "{{ ar_alerts | count > 0 }}"
+                        then:
+                          - action: alert_redux.dismiss
+                            continue_on_error: true
+                            target:
+                              entity_id: "{{ ar_alerts }}"
+                      - if:
+                          - condition: template
+                            value_template: "{{ status | count > 0 }}"
+                        then:
+                          - action: input_text.set_value
+                            continue_on_error: true
+                            target:
+                              entity_id: "{{ status }}"
+                            data:
+                              value: "{{ status_ok }}"
+                      - choose: []
+                        default: !input resolved_actions
+                      - if:
+                          - condition: template
+                            value_template: "{{ send_resolved and svc | trim != '' }}"
+                        then:
+                          - action: "{{ svc | trim }}"
+                            continue_on_error: true
+                            data:
+                              title: "✅ Stroomverbruik weer normaal"
+                              message: >-
+                                Het verbruik is weer onder {{ (thr_w | float(0) / 1000) | round(1) }} kW
+                                {%- if high_start is defined %}
+                                {%- set m = ((now() - (high_start | as_datetime)).total_seconds() / 60) | int %}
+                                (na ongeveer {{ m }} {{ 'minuut' if m == 1 else 'minuten' }})
+                                {%- endif %}.
+              # weer omhoog binnen "Voorbij na": de trigger "hoog" meldt het na de ingestelde duur
+              - variables:
+                  reden: ""
+        default:
+          - variables:
+              reden: ""
+
+  - repeat:
+      while:
+        - condition: template
+          value_template: "{{ reden != '' }}"
+      sequence:
+        - variables:
+            # moment waarop het hoge verbruik begon: nu min de wachttijd
+            high_start: "{{ now() - timedelta(minutes=pw_min | float(0)) }}"
+            klaar: false
+            # tijdstip (unix) van de volgende herinnering; los bijgehouden, zodat korte dips de klok niet resetten
+            next_rem: "{{ now().timestamp() + repeat_min | int(0) * 60 }}"
+            bericht: >-
+              {% set s = states(pw_entity) %}
+              {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
+              Het stroomverbruik is al {{ pw_min | int }} {{ 'minuut' if pw_min | int == 1 else 'minuten' }} hoger dan {{ (thr_w | float(0) / 1000) | round(1) }} kW
+              ({{ (s | float(0) * k / 1000) | round(2) }} kW nu).
+
+        - if:
+            - condition: template
+              value_template: "{{ ar_alerts | count > 0 }}"
+          then:
+            - action: alert_redux.fire
+              continue_on_error: true
+              target:
+                entity_id: "{{ ar_alerts }}"
+              data:
+                data:
+                  reden: "{{ reden }}"
+                  bericht: "{{ bericht }}"
+        - if:
+            - condition: template
+              value_template: "{{ status | count > 0 }}"
+          then:
+            - action: input_text.set_value
+              continue_on_error: true
+              target:
+                entity_id: "{{ status }}"
+              data:
+                value: "{{ bericht[:255] }}"
+        - choose: []
+          default: !input extra_actions
+        # de melding als laatste: een meldingsdienst die faalt of niet bestaat, mag alert, statustekst
+        # en extra acties niet tegenhouden
+        - if:
+            - condition: template
+              value_template: "{{ svc | trim != '' }}"
+          then:
+            - action: "{{ svc | trim }}"
+              continue_on_error: true
+              data:
+                title: "{{ title }}"
+                message: "{{ bericht }}"
+
+        # wachten tot het voorbij is: onder de drempel, en daar "Voorbij na" minuten blijven.
+        # Alleen een echt getal telt, zodat een sensor die even 'unavailable' is geen onterecht "voorbij" geeft.
+        - repeat:
+            sequence:
+              - wait_template: >-
+                  {% set s = states(pw_entity) %}
+                  {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
+                  {{ s | is_number and s | float * k <= thr_w | float(0) }}
+                timeout:
+                  seconds: >-
+                    {{ ([next_rem | float(0) - now().timestamp(), 0] | max) | int
+                       if repeat_min | int(0) > 0 else 604800 }}
+                continue_on_timeout: true
+              - if:
+                  - condition: template
+                    value_template: "{{ wait.completed }}"
+                then:
+                  # onder de drempel: gaat het binnen "Voorbij na" weer omhoog, dan is het nog niet voorbij
+                  - wait_template: >-
+                      {% set s = states(pw_entity) %}
+                      {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
+                      {{ not (s | is_number and s | float * k <= thr_w | float(0)) }}
+                    timeout:
+                      minutes: "{{ res_min | int(0) }}"
+                    continue_on_timeout: true
+                  - variables:
+                      klaar: "{{ not wait.completed }}"
+                else:
+                  - variables:
+                      next_rem: "{{ now().timestamp() + repeat_min | int(0) * 60 }}"
+                  # tijdens een pauze geen herinneringen; het afronden blijft wel bewaakt
+                  - if:
+                      - condition: template
+                        value_template: "{{ pause | select('is_state', 'on') | list | count == 0 }}"
+                    then:
+                      - variables:
+                          herinnering: >-
+                            {% set s = states(pw_entity) %}
+                            {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
+                            {% set m = ((now() - (high_start | as_datetime)).total_seconds() / 60) | int %}
+                            Nog steeds hoog stroomverbruik na {{ m }} {{ 'minuut' if m == 1 else 'minuten' }} ({{ (s | float(0) * k / 1000) | round(2) }} kW nu).
+                      - if:
+                          - condition: template
+                            value_template: "{{ status | count > 0 }}"
+                        then:
+                          - action: input_text.set_value
+                            continue_on_error: true
+                            target:
+                              entity_id: "{{ status }}"
+                            data:
+                              value: "{{ herinnering[:255] }}"
+                      - if:
+                          - condition: template
+                            value_template: "{{ svc | trim != '' }}"
+                        then:
+                          - action: "{{ svc | trim }}"
+                            continue_on_error: true
+                            data:
+                              title: "{{ title }}"
+                              message: "{{ herinnering }}"
+            until:
+              - condition: template
+                value_template: "{{ klaar }}"
+
+        # afronden: alert beëindigen, statustekst terug, extra acties en bericht "weer normaal"
+        - sequence: *cleanup
+        - delay:
+            minutes: "{{ cooldown | int(0) }}"
+        # na de stilteperiode opnieuw kijken: wat in die tijd begon, wordt alsnog gemeld
+        - sequence: *recheck

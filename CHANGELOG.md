@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 (alpha)
+- Blueprint **Waterlek** robuuster:
+  - Na de stilteperiode, na een herstart of herladen en als een pauze eindigt, wordt opnieuw gecontroleerd. Een lek dat in die tijd begon (of al bezig was) wordt alsnog gemeld; bij continu doorstromen na de ingestelde duur.
+  - Alert, statustekst en extra acties (bv. kraan dicht) komen vóór de melding, en een mislukte melding stopt de rest niet meer.
+  - Vereist nu Home Assistant 2025.4 of nieuwer.
+
 ## 0.2.1 (alpha)
 - Blueprint **Waterlek** (`blueprints/automation/flowatt/waterlek.yaml`): melding bij continu doorstromen, urenlang geen nulmoment of een bestaande lek-sensor, met kiesbare notify-dienst, herinnering zolang het lek doorgaat, bericht als het voorbij is, stilteperiode, pauze-entiteiten en extra acties. Optioneel naar een Alert Redux-alert en/of een statustekst-helper (voor AlertTicker).
 

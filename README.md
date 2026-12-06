@@ -178,6 +178,12 @@ Stuurt een melding via een notify-dienst naar keuze (bv. `notify.mobile_app_tele
 
 Zolang het lek doorgaat komt er een herinnering (standaard elk uur, 0 = uit) en zodra het water weer stilstaat een bericht "Water gestopt" (uit te zetten). Verder: een korte stilteperiode na afloop (standaard 15 min), entiteiten waarmee je de controle pauzeert (bv. "tuin sproeien") en ruimte voor extra acties, zoals een `alert`-helper aanzetten of een kraan dichtdraaien. Nodig: een doorstromingssensor in L/min (dezelfde als `water_flow` van de kaart) en Home Assistant 2024.10 of nieuwer.
 
+**Alerters.** In plaats van (of naast) een gewone melding kan de blueprint ook:
+- een handmatig **Alert Redux**-alert afvuren (`alert_redux.fire`, met `fire_data.reden` en `fire_data.bericht`) en beëindigen als het voorbij is. Alert Redux regelt dan herinneringen, bevestigen en snoozen; maak in Alert Redux een alert van het type *handmatig* met bijvoorbeeld als bericht `{{ fire_data.bericht }}`;
+- een **statustekst** bijhouden in een `input_text`-helper, bijvoorbeeld voor de **AlertTicker**-kaart. Zolang er een lek is staat het bericht erin, daarna "Geen lek". In AlertTicker: `entity: input_text.…`, `operator: not_contains`, `state: Geen lek`, `message: "{state}"`.
+
+De meldingsdienst mag dan leeg blijven. Andere alerters (Alert2, HA `alert`) koppel je via de extra acties.
+
 Handmatig importeren: **Instellingen → Automatiseringen → Blueprints → Blueprint importeren** en plak
 `https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/waterlek.yaml`.
 

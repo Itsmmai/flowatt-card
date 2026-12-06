@@ -177,6 +177,12 @@ Sends a notification through a notify service of your choice (e.g. `notify.mobil
 
 While the leak continues a reminder is sent (hourly by default, 0 = off), and a "water stopped" message once the flow stops (can be turned off). Also: a short quiet period afterwards (default 15 min), entities that pause the check (e.g. "watering the garden") and room for extra actions, such as turning on an `alert` helper or closing a valve. Requires a flow sensor in L/min (the same as the card's `water_flow`) and Home Assistant 2024.10 or later.
 
+**Alerters.** Instead of (or next to) a plain notification the blueprint can also:
+- fire a manual **Alert Redux** alert (`alert_redux.fire`, with `fire_data.reden` and `fire_data.bericht`) and dismiss it when it's over. Alert Redux then handles reminders, acknowledging and snoozing; create a *manual* alert in Alert Redux with e.g. `{{ fire_data.bericht }}` as message;
+- keep a **status text** in an `input_text` helper, for instance for the **AlertTicker** card. While there's a leak it holds the message, afterwards "Geen lek". In AlertTicker: `entity: input_text.…`, `operator: not_contains`, `state: Geen lek`, `message: "{state}"`.
+
+The notify service can then be left empty. Other alerters (Alert2, HA `alert`) can be hooked up through the extra actions.
+
 Manual import: **Settings → Automations → Blueprints → Import blueprint** and paste
 `https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/waterlek.yaml`.
 

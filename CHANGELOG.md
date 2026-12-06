@@ -1,6 +1,6 @@
 # Changelog
 
-## Volgende versie
+## 0.2.1 (alpha)
 - Blueprint **Waterlek** (`blueprints/automation/flowatt/waterlek.yaml`): melding bij continu doorstromen, urenlang geen nulmoment of een bestaande lek-sensor, met kiesbare notify-dienst, herinnering zolang het lek doorgaat, bericht als het voorbij is, stilteperiode, pauze-entiteiten en extra acties. Optioneel naar een Alert Redux-alert en/of een statustekst-helper (voor AlertTicker).
 
 ## 0.2.0 (alpha)

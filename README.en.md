@@ -31,7 +31,7 @@ An energy dashboard for Home Assistant in a single card, built for a wall tablet
 
 ### Manual
 1. Copy `dist/flowatt-card.js` to `/config/www/flowatt/`.
-2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.0`, type **JavaScript module**.
+2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.1`, type **JavaScript module**.
 
 ## Usage
 

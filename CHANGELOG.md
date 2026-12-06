@@ -2,6 +2,8 @@
 
 ## 0.2.4 (alpha)
 - Nieuwe blueprint **Hoog stroomverbruik** (`blueprints/automation/flowatt/stroomverbruik.yaml`): melding als het vermogen (netafname of huisverbruik, W of kW) langer dan een ingestelde tijd boven een drempel blijft. Voorbij pas als het een instelbaar aantal minuten onder de drempel blijft. Met herinnering, bericht als het voorbij is, stilteperiode, pauze-entiteiten, extra acties, Alert Redux en statustekst, en opnieuw controleren na stilteperiode, herstart, herladen of einde pauze.
+  - Een melding die openstond toen de automatisering werd herladen of HA herstartte, wordt alsnog afgerond (alert beëindigd, statustekst terug) als het verbruik normaal is. Geen melding als tijdens het wachten een pauze begint, geen herinneringen tijdens een pauze, en korte dips onder de drempel schuiven de herinnering niet meer op.
+- Blueprint **Waterlek**: de controle "watermeter stil" begint opnieuw na een pauze, een andere melding, een herstart of herladen (met de volle ingestelde duur), zodat een meter die stil blijft niet meer ongemerkt blijft.
 
 ## 0.2.3 (alpha)
 - Blueprint **Waterlek**: nieuwe storingscontrole **watermeter stil**. Is er een ingesteld aantal uren iemand thuis terwijl de meter niets meet (of onbereikbaar is), dan volgt een melding dat de meter mogelijk kapot of uit is, en een bericht als hij weer meet. Eigen titel en eigen (optioneel) Alert Redux-alert; geen lek-statustekst en geen extra acties.

@@ -359,6 +359,36 @@ actions:
                   reden: >-
                     {% if leak_list | select('is_state', 'on') | list | count > 0 %}sensor
                     {%- elif not wait.completed %}continu{% endif %}
+          # watermeter stil: de trigger "meter" gaat verloren als zijn tijd afloopt tijdens een pauze, een andere
+          # melding of na een herstart. Daarom hier opnieuw de volle duur afwachten. Het wachten stopt zodra er
+          # water loopt (dan nemen de lekcontroles het over), een lek-sensor aangaat, een pauze begint of
+          # niemand meer thuis is.
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {% set ns = namespace(home=false) %}
+                  {% for e in presence_list %}{% set p = states(e) %}
+                  {% if p in ['home', 'on'] or (p | is_number and p | float > 0) %}{% set ns.home = true %}{% endif %}
+                  {% endfor %}
+                  {% set f = states(flow_entity) %}
+                  {{ dead_hours | float(0) > 0 and ns.home and not (f | is_number and f | float > 0) }}
+            sequence:
+              - wait_template: >-
+                  {% set ns = namespace(home=false) %}
+                  {% for e in presence_list %}{% set p = states(e) %}
+                  {% if p in ['home', 'on'] or (p | is_number and p | float > 0) %}{% set ns.home = true %}{% endif %}
+                  {% endfor %}
+                  {% set f = states(flow_entity) %}
+                  {{ not ns.home or (f | is_number and f | float > 0)
+                     or leak_list | select('is_state', 'on') | list | count > 0
+                     or pause | select('is_state', ['on', 'open']) | list | count > 0 }}
+                timeout:
+                  hours: "{{ dead_hours | float(0) }}"
+                continue_on_timeout: true
+              - variables:
+                  reden: >-
+                    {% if leak_list | select('is_state', 'on') | list | count > 0 %}sensor
+                    {%- elif not wait.completed and pause | select('is_state', ['on', 'open']) | list | count == 0 %}meter{% endif %}
         default:
           - variables:
               reden: ""

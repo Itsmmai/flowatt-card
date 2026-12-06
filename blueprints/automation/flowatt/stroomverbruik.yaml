@@ -13,6 +13,7 @@ blueprint:
     een paar minuten onder de drempel is gebleven. Daarna een korte stilteperiode, zodat steeds kort zakken en
     weer stijgen geen reeks meldingen geeft. Na de stilteperiode, na een herstart of herladen en als een pauze
     eindigt, wordt opnieuw gecontroleerd, zodat hoog verbruik dat in die tijd begon alsnog gemeld wordt.
+    Een melding die nog openstond (bv. na herladen of een herstart) wordt dan ook netjes afgerond.
     Hoort bij de Flowatt-kaart.
   domain: automation
   author: Itsmmai
@@ -232,8 +233,12 @@ conditions:
     value_template: "{{ trigger.id == 'recheck' or pause | select('is_state', 'on') | list | count == 0 }}"
 
 actions:
-  # Controle "nu": is het verbruik nu boven de drempel? Dan zo lang wachten als de ingestelde duur;
-  # blijft het hoog, dan volgt de melding.
+  # Controle "nu" (bij recheck en na de stilteperiode):
+  # - gepauzeerd: niets doen;
+  # - verbruik nu boven de drempel: zo lang wachten als de ingestelde duur; blijft het hoog (en is er intussen
+  #   geen pauze), dan volgt de melding;
+  # - nog een melding open van een eerdere run (bv. afgebroken door herladen of een herstart) terwijl het
+  #   verbruik normaal is: na "Voorbij na" alsnog afronden (alert beëindigen, statustekst terug, enz.).
   - if:
       - condition: template
         value_template: "{{ reden == '' }}"
@@ -255,12 +260,72 @@ actions:
               - wait_template: >-
                   {% set s = states(pw_entity) %}
                   {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
-                  {{ not (s | is_number and s | float * k > thr_w | float(0)) }}
+                  {{ pause | select('is_state', 'on') | list | count > 0
+                     or not (s | is_number and s | float * k > thr_w | float(0)) }}
                 timeout:
                   minutes: "{{ pw_min | int(1) }}"
                 continue_on_timeout: true
               - variables:
-                  reden: "{{ '' if wait.completed else 'hoog' }}"
+                  reden: >-
+                    {{ 'hoog' if not wait.completed and pause | select('is_state', 'on') | list | count == 0 else '' }}
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {% set s = states(pw_entity) %}
+                  {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
+                  {{ s | is_number and s | float * k <= thr_w | float(0)
+                     and (ar_alerts | reject('is_state', ['idle', 'unavailable', 'unknown']) | list | count > 0
+                          or status | reject('is_state', [status_ok, 'unavailable', 'unknown']) | list | count > 0) }}
+            sequence:
+              - wait_template: >-
+                  {% set s = states(pw_entity) %}
+                  {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
+                  {{ not (s | is_number and s | float * k <= thr_w | float(0)) }}
+                timeout:
+                  minutes: "{{ res_min | int(0) }}"
+                continue_on_timeout: true
+              - if:
+                  - condition: template
+                    value_template: "{{ not wait.completed }}"
+                then:
+                  - sequence: &cleanup
+                      - if:
+                          - condition: template
+                            value_template: "{{ ar_alerts | count > 0 }}"
+                        then:
+                          - action: alert_redux.dismiss
+                            continue_on_error: true
+                            target:
+                              entity_id: "{{ ar_alerts }}"
+                      - if:
+                          - condition: template
+                            value_template: "{{ status | count > 0 }}"
+                        then:
+                          - action: input_text.set_value
+                            continue_on_error: true
+                            target:
+                              entity_id: "{{ status }}"
+                            data:
+                              value: "{{ status_ok }}"
+                      - choose: []
+                        default: !input resolved_actions
+                      - if:
+                          - condition: template
+                            value_template: "{{ send_resolved and svc | trim != '' }}"
+                        then:
+                          - action: "{{ svc | trim }}"
+                            continue_on_error: true
+                            data:
+                              title: "✅ Stroomverbruik weer normaal"
+                              message: >-
+                                Het verbruik is weer onder {{ (thr_w | float(0) / 1000) | round(1) }} kW
+                                {%- if high_start is defined %}
+                                {%- set m = ((now() - (high_start | as_datetime)).total_seconds() / 60) | int %}
+                                (na ongeveer {{ m }} {{ 'minuut' if m == 1 else 'minuten' }})
+                                {%- endif %}.
+              # weer omhoog binnen "Voorbij na": de trigger "hoog" meldt het na de ingestelde duur
+              - variables:
+                  reden: ""
         default:
           - variables:
               reden: ""
@@ -274,6 +339,8 @@ actions:
             # moment waarop het hoge verbruik begon: nu min de wachttijd
             high_start: "{{ now() - timedelta(minutes=pw_min | float(0)) }}"
             klaar: false
+            # tijdstip (unix) van de volgende herinnering; los bijgehouden, zodat korte dips de klok niet resetten
+            next_rem: "{{ now().timestamp() + repeat_min | int(0) * 60 }}"
             bericht: >-
               {% set s = states(pw_entity) %}
               {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
@@ -325,7 +392,9 @@ actions:
                   {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
                   {{ s | is_number and s | float * k <= thr_w | float(0) }}
                 timeout:
-                  minutes: "{{ repeat_min | int(0) if repeat_min | int(0) > 0 else 10080 }}"
+                  seconds: >-
+                    {{ ([next_rem | float(0) - now().timestamp(), 0] | max) | int
+                       if repeat_min | int(0) > 0 else 604800 }}
                 continue_on_timeout: true
               - if:
                   - condition: template
@@ -342,9 +411,12 @@ actions:
                   - variables:
                       klaar: "{{ not wait.completed }}"
                 else:
+                  - variables:
+                      next_rem: "{{ now().timestamp() + repeat_min | int(0) * 60 }}"
+                  # tijdens een pauze geen herinneringen; het afronden blijft wel bewaakt
                   - if:
                       - condition: template
-                        value_template: "{{ repeat_min | int(0) > 0 }}"
+                        value_template: "{{ pause | select('is_state', 'on') | list | count == 0 }}"
                     then:
                       - variables:
                           herinnering: >-
@@ -375,37 +447,8 @@ actions:
               - condition: template
                 value_template: "{{ klaar }}"
 
-        - if:
-            - condition: template
-              value_template: "{{ ar_alerts | count > 0 }}"
-          then:
-            - action: alert_redux.dismiss
-              continue_on_error: true
-              target:
-                entity_id: "{{ ar_alerts }}"
-        - if:
-            - condition: template
-              value_template: "{{ status | count > 0 }}"
-          then:
-            - action: input_text.set_value
-              continue_on_error: true
-              target:
-                entity_id: "{{ status }}"
-              data:
-                value: "{{ status_ok }}"
-        - choose: []
-          default: !input resolved_actions
-        - if:
-            - condition: template
-              value_template: "{{ send_resolved and svc | trim != '' }}"
-          then:
-            - action: "{{ svc | trim }}"
-              continue_on_error: true
-              data:
-                title: "✅ Stroomverbruik weer normaal"
-                message: >-
-                  {% set m = ((now() - (high_start | as_datetime)).total_seconds() / 60) | int %}
-                  Het verbruik is weer onder {{ (thr_w | float(0) / 1000) | round(1) }} kW (na ongeveer {{ m }} {{ 'minuut' if m == 1 else 'minuten' }}).
+        # afronden: alert beëindigen, statustekst terug, extra acties en bericht "weer normaal"
+        - sequence: *cleanup
         - delay:
             minutes: "{{ cooldown | int(0) }}"
         # na de stilteperiode opnieuw kijken: wat in die tijd begon, wordt alsnog gemeld

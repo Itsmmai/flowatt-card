@@ -277,7 +277,7 @@ actions:
             bericht: >-
               {% set s = states(pw_entity) %}
               {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
-              Het stroomverbruik is al {{ pw_min | int }} minuten hoger dan {{ (thr_w | float(0) / 1000) | round(1) }} kW
+              Het stroomverbruik is al {{ pw_min | int }} {{ 'minuut' if pw_min | int == 1 else 'minuten' }} hoger dan {{ (thr_w | float(0) / 1000) | round(1) }} kW
               ({{ (s | float(0) * k / 1000) | round(2) }} kW nu).
 
         - if:
@@ -351,7 +351,7 @@ actions:
                             {% set s = states(pw_entity) %}
                             {% set k = 1000 if state_attr(pw_entity, 'unit_of_measurement') == 'kW' else 1 %}
                             {% set m = ((now() - (high_start | as_datetime)).total_seconds() / 60) | int %}
-                            Nog steeds hoog stroomverbruik na {{ m }} minuten ({{ (s | float(0) * k / 1000) | round(2) }} kW nu).
+                            Nog steeds hoog stroomverbruik na {{ m }} {{ 'minuut' if m == 1 else 'minuten' }} ({{ (s | float(0) * k / 1000) | round(2) }} kW nu).
                       - if:
                           - condition: template
                             value_template: "{{ status | count > 0 }}"
@@ -405,7 +405,7 @@ actions:
                 title: "✅ Stroomverbruik weer normaal"
                 message: >-
                   {% set m = ((now() - (high_start | as_datetime)).total_seconds() / 60) | int %}
-                  Het verbruik is weer onder {{ (thr_w | float(0) / 1000) | round(1) }} kW (na ongeveer {{ m }} minuten).
+                  Het verbruik is weer onder {{ (thr_w | float(0) / 1000) | round(1) }} kW (na ongeveer {{ m }} {{ 'minuut' if m == 1 else 'minuten' }}).
         - delay:
             minutes: "{{ cooldown | int(0) }}"
         # na de stilteperiode opnieuw kijken: wat in die tijd begon, wordt alsnog gemeld

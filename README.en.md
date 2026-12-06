@@ -31,7 +31,7 @@ An energy dashboard for Home Assistant in a single card, built for a wall tablet
 
 ### Manual
 1. Copy `dist/flowatt-card.js` to `/config/www/flowatt/`.
-2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.3`, type **JavaScript module**.
+2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.4`, type **JavaScript module**.
 
 ## Usage
 
@@ -187,6 +187,13 @@ The notify service can then be left empty. Other alerters (Alert2, HA `alert`) c
 
 Manual import: **Settings → Automations → Blueprints → Import blueprint** and paste
 `https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/waterlek.yaml`.
+
+### High power usage
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FItsmmai%2Fflowatt-card%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fflowatt%2Fstroomverbruik.yaml)
+
+Sends a notification when power stays above *y* watts for more than *x* minutes (default 10 min, 5000 W), for example a forgotten heater or oven, or grid import approaching the main fuse. Works with any power sensor in W or kW: your smart meter's grid import or the total house load (the unit is detected automatically).
+
+It only counts as over once usage stays below the threshold for a few minutes (default 5 min), so an oven cycling on and off doesn't cause a series of notifications. Otherwise the same as Water leak: reminder (every 30 minutes by default), a "✅ power usage back to normal" message, quiet period, pause entities (e.g. "car charging"), extra actions, Alert Redux and a status text (ok text "Verbruik normaal"). It re-checks after the quiet period, after a restart or reload and when a pause ends.
 
 ## Development
 A single file without a build step: `dist/flowatt-card.js`. Test with `npm install && npm test` (syntax check plus a smoke test with a fake HA). A new version: bump `FW_VERSION`, update `CHANGELOG.md` and run **Actions → Release → Run workflow**. Versions below 1.0 are published as alpha/pre-release.

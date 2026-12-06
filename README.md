@@ -165,6 +165,21 @@ De kaart leidt uit die naam het laadpunt af (`evcc_wallbox`) en vult zelf in: `c
 ### Stroomverbruik-popup
 De apparatenlijst komt automatisch uit **Instellingen → Energie → Individuele apparaten**, inclusief de hiërarchie ("valt onder"). Zonder Energie-instellingen gebruikt de kaart `consumers: [{entity, name, icon}]`. `consumers_max` bepaalt hoeveel apparaten de popup toont, `standby_power` toont sluimerverbruik.
 
+## Meldingen (blueprints)
+De kaart werkt alleen als er een dashboard openstaat, dus meldingen verstuurt Home Assistant zelf via een automatisering. In de map [`blueprints/`](blueprints/) staan kant-en-klare blueprints.
+
+### Waterlek
+[![Blueprint importeren](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FItsmmai%2Fflowatt-card%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fflowatt%2Fwaterlek.yaml)
+
+Stuurt een melding via een notify-dienst naar keuze (bv. `notify.mobile_app_telefoon`, `notify.pushover`) bij:
+- **continu doorstromen**: doorstroming langer dan *x* minuten boven *y* L/min (standaard 30 min, 0,5 L/min);
+- **geen nulmoment**: *z* uur lang geen enkel moment zonder waterverbruik (standaard uit; 3–4 uur vangt een doorlopend toilet).
+
+Verder: een stilteperiode na elke melding (standaard 60 min), entiteiten waarmee je de controle pauzeert (bv. "tuin sproeien") en ruimte voor extra acties, zoals een `alert`-helper aanzetten of een kraan dichtdraaien. Nodig: een doorstromingssensor in L/min (dezelfde als `water_flow` van de kaart) en Home Assistant 2024.10 of nieuwer.
+
+Handmatig importeren: **Instellingen → Automatiseringen → Blueprints → Blueprint importeren** en plak
+`https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/waterlek.yaml`.
+
 ## Ontwikkeling
 Eén bestand zonder build-stap: `dist/flowatt-card.js`. Testen met `npm install && npm test` (syntaxcontrole plus een rooktest met nep-HA). Een nieuwe versie: hoog `FW_VERSION` op, werk `CHANGELOG.md` bij en start **Actions → Release → Run workflow**. Versies onder 1.0 worden als alpha/pre-release gepubliceerd.
 

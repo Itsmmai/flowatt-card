@@ -1,5 +1,8 @@
 # Changelog
 
+## Volgende versie
+- Blueprint **Waterlek** (`blueprints/automation/flowatt/waterlek.yaml`): melding bij continu doorstromen of urenlang geen nulmoment, met kiesbare notify-dienst, stilteperiode, pauze-entiteiten en extra acties.
+
 ## 0.2.0 (alpha)
 - Visuele editor: entiteiten kiezen met zoekvelden, per blok in een uitklaplijst (alleen blokken die aan staan), met teller hoeveel er ingevuld zijn. Valt terug op tekstvelden met suggesties als de kiezer van HA niet beschikbaar is.
 

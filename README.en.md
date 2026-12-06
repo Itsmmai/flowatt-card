@@ -164,6 +164,21 @@ From that name the card derives the loadpoint (`evcc_wallbox`) and fills in by i
 ### Power usage popup
 The device list comes automatically from **Settings → Energy → Individual devices**, including the hierarchy ("upstream device"). Without Energy settings the card uses `consumers: [{entity, name, icon}]`. `consumers_max` sets how many devices the popup shows, `standby_power` shows standby consumption.
 
+## Notifications (blueprints)
+The card only runs while a dashboard is open, so notifications are sent by Home Assistant itself through an automation. Ready-made blueprints live in [`blueprints/`](blueprints/) (their texts are in Dutch).
+
+### Water leak
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FItsmmai%2Fflowatt-card%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fflowatt%2Fwaterlek.yaml)
+
+Sends a notification through a notify service of your choice (e.g. `notify.mobile_app_phone`, `notify.pushover`) on:
+- **continuous flow**: flow above *y* L/min for more than *x* minutes (default 30 min, 0.5 L/min);
+- **no zero moment**: *z* hours without a single moment of zero flow (off by default; 3–4 hours catches a running toilet).
+
+Also: a quiet period after each notification (default 60 min), entities that pause the check (e.g. "watering the garden") and room for extra actions, such as turning on an `alert` helper or closing a valve. Requires a flow sensor in L/min (the same as the card's `water_flow`) and Home Assistant 2024.10 or later.
+
+Manual import: **Settings → Automations → Blueprints → Import blueprint** and paste
+`https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/waterlek.yaml`.
+
 ## Development
 A single file without a build step: `dist/flowatt-card.js`. Test with `npm install && npm test` (syntax check plus a smoke test with a fake HA). A new version: bump `FW_VERSION`, update `CHANGELOG.md` and run **Actions → Release → Run workflow**. Versions below 1.0 are published as alpha/pre-release.
 

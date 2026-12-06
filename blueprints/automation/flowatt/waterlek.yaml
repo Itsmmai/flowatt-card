@@ -1,0 +1,170 @@
+blueprint:
+  name: Flowatt – Waterlek
+  description: >-
+    Stuurt een melding als er mogelijk een waterlek is. Twee controles, los aan te zetten:
+
+
+    * **Continu doorstromen**: de doorstroming blijft langer dan een ingestelde tijd boven een drempel
+      (bv. een gesprongen leiding of een tuinslang die openstaat).
+
+    * **Geen nulmoment**: er is urenlang geen enkel moment zonder waterverbruik
+      (bv. een doorlopend toilet of een lekkende kraan).
+
+
+    Na een melding volgt een stilteperiode, zodat je niet elke minuut een bericht krijgt.
+    Hoort bij de Flowatt-kaart, maar werkt met elke doorstromingssensor in L/min.
+  domain: automation
+  author: Itsmmai
+  source_url: https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/waterlek.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    sensor_section:
+      name: Watermeter
+      icon: mdi:water
+      input:
+        flow_sensor:
+          name: Doorstroming
+          description: Sensor met de actuele doorstroming in liter per minuut (bv. van een WaterP1-meter).
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+    leak_section:
+      name: Lekdetectie
+      icon: mdi:pipe-leak
+      input:
+        flow_threshold:
+          name: Drempel doorstroming
+          description: Doorstroming waarboven het water als "lopend" telt.
+          default: 0.5
+          selector:
+            number:
+              min: 0
+              max: 50
+              step: 0.1
+              unit_of_measurement: L/min
+              mode: box
+        flow_minutes:
+          name: Duur continu doorstromen
+          description: Hoe lang het water onafgebroken boven de drempel moet lopen voor een melding. 0 = deze controle uit.
+          default: 30
+          selector:
+            number:
+              min: 0
+              max: 720
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        no_zero_hours:
+          name: Geen nulmoment
+          description: >-
+            Melding als er zo veel uur achter elkaar geen enkel moment zonder doorstroming is geweest.
+            0 = deze controle uit. Tip: 3 à 4 uur 's nachts vangt een doorlopend toilet.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 48
+              step: 0.5
+              unit_of_measurement: uur
+              mode: box
+        pause_entities:
+          name: Pauzeren als aan
+          description: >-
+            Optioneel. Geen melding zolang één van deze entiteiten aan staat
+            (bv. een input_boolean "tuin sproeien" of de schakelaar van een beregeningssysteem).
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: [input_boolean, switch, binary_sensor, valve]
+    notify_section:
+      name: Melding
+      icon: mdi:bell-ring
+      input:
+        notify_service:
+          name: Meldingsdienst
+          description: >-
+            De notify-dienst die de melding verstuurt, bv. notify.mobile_app_telefoon, notify.pushover
+            of notify.notify. Zie Ontwikkelhulpmiddelen → Acties voor de namen.
+          default: notify.notify
+          selector:
+            text:
+        notify_title:
+          name: Titel
+          default: "💧 Mogelijk waterlek"
+          selector:
+            text:
+        cooldown_minutes:
+          name: Stilteperiode
+          description: Na een melding zo lang geen nieuwe melding sturen.
+          default: 60
+          selector:
+            number:
+              min: 0
+              max: 1440
+              step: 5
+              unit_of_measurement: min
+              mode: box
+        extra_actions:
+          name: Extra acties
+          description: >-
+            Optioneel. Wordt na de melding uitgevoerd, bv. een alert-helper aanzetten, een lamp laten knipperen
+            of een hoofdkraan dichtdraaien. Beschikbare variabelen: reden ("continu" of "geen_nul") en bericht.
+          default: []
+          selector:
+            action:
+
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  flow_entity: !input flow_sensor
+  flow_min: !input flow_minutes
+  zero_hours: !input no_zero_hours
+
+triggers:
+  - trigger: numeric_state
+    id: continu
+    entity_id: !input flow_sensor
+    above: !input flow_threshold
+    for:
+      minutes: !input flow_minutes
+  - trigger: template
+    id: geen_nul
+    value_template: "{{ zero_hours | float(0) > 0 and states(flow_entity) | float(0) > 0 }}"
+    for:
+      hours: !input no_zero_hours
+
+variables:
+  pause: !input pause_entities
+  title: !input notify_title
+  cooldown: !input cooldown_minutes
+  reden: "{{ trigger.id }}"
+  flow_now: "{{ states(flow_entity) | float(0) | round(1) }}"
+  bericht: >-
+    {% if trigger.id == 'continu' %}
+    Het water loopt al {{ flow_min | int }} minuten onafgebroken ({{ flow_now }} L/min nu).
+    {% else %}
+    Al {{ zero_hours }} uur geen enkel moment zonder waterverbruik ({{ flow_now }} L/min nu).
+    Mogelijk een doorlopend toilet of lekkende kraan.
+    {% endif %}
+
+conditions:
+  # trigger "continu" met duur 0 betekent: controle uit
+  - condition: template
+    value_template: "{{ trigger.id != 'continu' or flow_min | int(0) > 0 }}"
+  - condition: template
+    value_template: "{{ pause | select('is_state', ['on', 'open']) | list | count == 0 }}"
+
+actions:
+  - action: !input notify_service
+    data:
+      title: "{{ title }}"
+      message: "{{ bericht }}"
+  - choose: []
+    default: !input extra_actions
+  - delay:
+      minutes: "{{ cooldown | int(0) }}"

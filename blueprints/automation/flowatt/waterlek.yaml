@@ -1,7 +1,7 @@
 blueprint:
   name: Flowatt – Waterlek
   description: >-
-    Stuurt een melding als er mogelijk een waterlek is. Twee controles, los aan te zetten:
+    Stuurt een melding als er mogelijk een waterlek is. Drie controles, los aan te zetten:
 
 
     * **Continu doorstromen**: de doorstroming blijft langer dan een ingestelde tijd boven een drempel
@@ -9,6 +9,9 @@ blueprint:
 
     * **Geen nulmoment**: er is urenlang geen enkel moment zonder waterverbruik
       (bv. een doorlopend toilet of een lekkende kraan).
+
+    * **Bestaande lek-sensor**: een lekmelder of de lekdetectie van je watermeter gaat aan
+      (bv. "Continuous flow leak" of "Micro leak" van een WaterP1-meter).
 
 
     Zolang het lek doorgaat volgt een herinnering (standaard elk uur), en een bericht zodra het water weer stilstaat.
@@ -70,6 +73,17 @@ blueprint:
               step: 0.5
               unit_of_measurement: uur
               mode: box
+        leak_sensors:
+          name: Bestaande lek-sensoren
+          description: >-
+            Optioneel. Binaire sensoren die zelf een lek detecteren, zoals een lekmelder onder de vaatwasser of de
+            lekdetectie van je watermeter. Gaat er één aan, dan volgt dezelfde melding, herinnering en afmelding.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
         pause_entities:
           name: Pauzeren als aan
           description: >-
@@ -133,7 +147,7 @@ blueprint:
           name: Extra acties
           description: >-
             Optioneel. Wordt na de eerste melding uitgevoerd, bv. een alert-helper aanzetten, een lamp laten knipperen
-            of een hoofdkraan dichtdraaien. Beschikbare variabelen: reden ("continu" of "geen_nul") en bericht.
+            of een hoofdkraan dichtdraaien. Beschikbare variabelen: reden ("continu", "geen_nul" of "sensor") en bericht.
           default: []
           selector:
             action:
@@ -152,6 +166,7 @@ trigger_variables:
   flow_entity: !input flow_sensor
   flow_min: !input flow_minutes
   zero_hours: !input no_zero_hours
+  leak_list: !input leak_sensors
 
 triggers:
   - trigger: numeric_state
@@ -165,6 +180,9 @@ triggers:
     value_template: "{{ zero_hours | float(0) > 0 and states(flow_entity) | float(0) > 0 }}"
     for:
       hours: !input no_zero_hours
+  - trigger: template
+    id: sensor
+    value_template: "{{ leak_list | select('is_state', 'on') | list | count > 0 }}"
 
 variables:
   pause: !input pause_entities
@@ -176,12 +194,15 @@ variables:
   reden: "{{ trigger.id }}"
   # moment waarop het lek (vermoedelijk) begon: trigger min de wachttijd
   leak_start: >-
-    {{ (now() - timedelta(minutes=flow_min | float(0))) if trigger.id == 'continu'
-       else (now() - timedelta(hours=zero_hours | float(0))) }}
+    {% if trigger.id == 'continu' %}{{ now() - timedelta(minutes=flow_min | float(0)) }}
+    {%- elif trigger.id == 'geen_nul' %}{{ now() - timedelta(hours=zero_hours | float(0)) }}
+    {%- else %}{{ now() }}{% endif %}
   bericht: >-
     {% set f = states(flow_entity) | float(0) | round(1) %}
     {% if trigger.id == 'continu' %}
     Het water loopt al {{ flow_min | int }} minuten onafgebroken ({{ f }} L/min nu).
+    {% elif trigger.id == 'sensor' %}
+    Lekdetectie: {{ leak_list | select('is_state', 'on') | map('state_attr', 'friendly_name') | join(', ') }} ({{ f }} L/min nu).
     {% else %}
     Al {{ zero_hours }} uur geen enkel moment zonder waterverbruik ({{ f }} L/min nu).
     Mogelijk een doorlopend toilet of lekkende kraan.
@@ -208,7 +229,9 @@ actions:
       sequence:
         - wait_template: >-
             {% set s = states(flow_entity) %}
-            {{ s | is_number and (s | float <= threshold | float(0) if reden == 'continu' else s | float == 0) }}
+            {% if reden == 'sensor' %}{{ leak_list | select('is_state', 'off') | list | count == leak_list | count }}
+            {%- elif reden == 'continu' %}{{ s | is_number and s | float <= threshold | float(0) }}
+            {%- else %}{{ s | is_number and s | float == 0 }}{% endif %}
           timeout:
             minutes: "{{ repeat_min | int(0) if repeat_min | int(0) > 0 else 10080 }}"
           continue_on_timeout: true
@@ -220,7 +243,10 @@ actions:
               data:
                 title: "{{ title }}"
                 message: >-
-                  Nog steeds: water loopt al {{ ((now() - (leak_start | as_datetime)).total_seconds() / 60) | int }} minuten
+                  {% set m = ((now() - (leak_start | as_datetime)).total_seconds() / 60) | int %}
+                  {% if reden == 'sensor' %}Nog steeds lek gemeld na {{ m }} minuten:
+                  {{ leak_list | select('is_state', 'on') | map('state_attr', 'friendly_name') | join(', ') }}
+                  {%- else %}Nog steeds: water loopt al {{ m }} minuten{% endif %}
                   ({{ states(flow_entity) | float(0) | round(1) }} L/min nu).
       until:
         - condition: template
@@ -232,10 +258,11 @@ actions:
     then:
       - action: !input notify_service
         data:
-          title: "✅ Water gestopt"
+          title: "✅ {{ 'Lekmelding voorbij' if reden == 'sensor' else 'Water gestopt' }}"
           message: >-
-            Het water staat weer stil (na ongeveer
-            {{ ((now() - (leak_start | as_datetime)).total_seconds() / 60) | int }} minuten).
+            {% set m = ((now() - (leak_start | as_datetime)).total_seconds() / 60) | int %}
+            {% if reden == 'sensor' %}De lekdetectie meldt geen lek meer (na ongeveer {{ m }} minuten).
+            {%- else %}Het water staat weer stil (na ongeveer {{ m }} minuten).{% endif %}
   - choose: []
     default: !input resolved_actions
   - delay:

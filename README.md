@@ -173,7 +173,8 @@ De kaart werkt alleen als er een dashboard openstaat, dus meldingen verstuurt Ho
 
 Stuurt een melding via een notify-dienst naar keuze (bv. `notify.mobile_app_telefoon`, `notify.pushover`) bij:
 - **continu doorstromen**: doorstroming langer dan *x* minuten boven *y* L/min (standaard 30 min, 0,5 L/min);
-- **geen nulmoment**: *z* uur lang geen enkel moment zonder waterverbruik (standaard uit; 3–4 uur vangt een doorlopend toilet).
+- **geen nulmoment**: *z* uur lang geen enkel moment zonder waterverbruik (standaard uit; 3–4 uur vangt een doorlopend toilet);
+- **bestaande lek-sensor**: een lekmelder of de lekdetectie van je watermeter gaat aan (bv. *Continuous flow leak*, *Micro leak* van een WaterP1). Alleen die gebruiken? Zet de duur van continu doorstromen op 0.
 
 Zolang het lek doorgaat komt er een herinnering (standaard elk uur, 0 = uit) en zodra het water weer stilstaat een bericht "Water gestopt" (uit te zetten). Verder: een korte stilteperiode na afloop (standaard 15 min), entiteiten waarmee je de controle pauzeert (bv. "tuin sproeien") en ruimte voor extra acties, zoals een `alert`-helper aanzetten of een kraan dichtdraaien. Nodig: een doorstromingssensor in L/min (dezelfde als `water_flow` van de kaart) en Home Assistant 2024.10 of nieuwer.
 

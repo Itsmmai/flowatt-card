@@ -32,7 +32,7 @@ Een energiedashboard voor Home Assistant in één kaart, gebouwd voor een wandta
 
 ### Handmatig
 1. Kopieer `dist/flowatt-card.js` naar `/config/www/flowatt/`.
-2. Voeg een resource toe: **Instellingen → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.2`, type **JavaScript module**.
+2. Voeg een resource toe: **Instellingen → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.3`, type **JavaScript module**.
 
 ## Gebruik
 
@@ -177,6 +177,8 @@ Stuurt een melding via een notify-dienst naar keuze (bv. `notify.mobile_app_tele
 - **bestaande lek-sensor**: een lekmelder of de lekdetectie van je watermeter gaat aan (bv. *Continuous flow leak*, *Micro leak* van een WaterP1). Alleen die gebruiken? Zet de duur van continu doorstromen op 0.
 
 Zolang het lek doorgaat komt er een herinnering (standaard elk uur, 0 = uit) en zodra het water weer stilstaat een bericht "Water gestopt" (uit te zetten). Verder: een korte stilteperiode na afloop (standaard 15 min), entiteiten waarmee je de controle pauzeert (bv. "tuin sproeien") en ruimte voor extra acties, zoals een `alert`-helper aanzetten of een kraan dichtdraaien. Nodig: een doorstromingssensor in L/min (dezelfde als `water_flow` van de kaart) en Home Assistant 2025.4 of nieuwer.
+
+**Watermeter stil (storing).** Optioneel: geef aanwezigheid op (bv. `person.*` of `zone.home`) en een aantal uren (bv. 12). Is er al die tijd iemand thuis en meet de meter niets (of is hij onbereikbaar), dan volgt een melding "🚰 Watermeter controleren" en zodra hij weer meet "✅ Watermeter meet weer". Dit telt niet als lek: het gaat naar een eigen (optioneel) Alert Redux-alert, niet naar de lek-statustekst, en de extra acties (bv. kraan dicht) worden niet uitgevoerd.
 
 **Alerters.** In plaats van (of naast) een gewone melding kan de blueprint ook:
 - een handmatig **Alert Redux**-alert afvuren (`alert_redux.fire`, met `fire_data.reden` en `fire_data.bericht`) en beëindigen als het voorbij is. Alert Redux regelt dan herinneringen, bevestigen en snoozen; maak in Alert Redux een alert van het type *handmatig* met bijvoorbeeld als bericht `{{ fire_data.bericht }}`;

@@ -1,7 +1,7 @@
 blueprint:
   name: Flowatt – Waterlek
   description: >-
-    Stuurt een melding als er mogelijk een waterlek is. Drie controles, los aan te zetten:
+    Stuurt een melding als er mogelijk een waterlek is. Drie lekcontroles, los aan te zetten:
 
 
     * **Continu doorstromen**: de doorstroming blijft langer dan een ingestelde tijd boven een drempel
@@ -12,6 +12,9 @@ blueprint:
 
     * **Bestaande lek-sensor**: een lekmelder of de lekdetectie van je watermeter gaat aan
       (bv. "Continuous flow leak" of "Micro leak" van een WaterP1-meter).
+
+    Daarnaast een storingscontrole: **watermeter stil**. Er is iemand thuis, maar de meter meet urenlang
+    niets (of is onbereikbaar). Dan is de meter waarschijnlijk kapot of uit. Dit telt niet als lek.
 
 
     Zolang het lek doorgaat volgt een herinnering (standaard elk uur), en een bericht zodra het water weer stilstaat.
@@ -97,6 +100,51 @@ blueprint:
               multiple: true
               filter:
                 - domain: [input_boolean, switch, binary_sensor, valve]
+    meter_section:
+      name: Watermeter stil (storing)
+      icon: mdi:water-off
+      collapsed: true
+      input:
+        presence_entities:
+          name: Aanwezigheid
+          description: >-
+            Personen of sensoren die laten zien dat er iemand thuis is (person.*, zone.home, een input_boolean of
+            binary_sensor). Iemand thuis = "home", "on" of een getal boven 0 (zone.home telt personen).
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: [person, device_tracker, zone, input_boolean, binary_sensor, group]
+        meter_dead_hours:
+          name: Uren zonder verbruik
+          description: >-
+            Melding als er zo veel uur achter elkaar iemand thuis is en de meter niets meet (of onbereikbaar is).
+            Reken de nacht mee: 12 uur is een redelijke start. 0 = deze controle uit.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 72
+              step: 1
+              unit_of_measurement: uur
+              mode: box
+        meter_title:
+          name: Titel storingsmelding
+          default: "🚰 Watermeter controleren"
+          selector:
+            text:
+        meter_alert_redux_alerts:
+          name: Alert Redux-alert voor storing
+          description: >-
+            Optioneel. Een apart handmatig Alert Redux-alert voor een meterstoring (bv. met lagere prioriteit dan
+            het lekalarm). De lek-alerts, de statustekst en de extra acties worden bij een storing níet gebruikt.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: alert_redux
     alert_section:
       name: Alerters
       icon: mdi:alarm-light
@@ -208,6 +256,8 @@ trigger_variables:
   zero_hours: !input no_zero_hours
   leak_list: !input leak_sensors
   pause_list: !input pause_entities
+  presence_list: !input presence_entities
+  dead_hours: !input meter_dead_hours
 
 triggers:
   - trigger: numeric_state
@@ -224,6 +274,18 @@ triggers:
   - trigger: template
     id: sensor
     value_template: "{{ leak_list | select('is_state', 'on') | list | count > 0 }}"
+  # storing: iemand thuis en de meter meet niets (of is onbereikbaar); gaat iedereen weg, dan begint het opnieuw
+  - trigger: template
+    id: meter
+    value_template: >-
+      {% set ns = namespace(home=false) %}
+      {% for e in presence_list %}{% set p = states(e) %}
+      {% if p in ['home', 'on'] or (p | is_number and p | float > 0) %}{% set ns.home = true %}{% endif %}
+      {% endfor %}
+      {% set f = states(flow_entity) %}
+      {{ dead_hours | float(0) > 0 and ns.home and not (f | is_number and f | float > 0) }}
+    for:
+      hours: !input meter_dead_hours
   # opnieuw controleren: bij opstarten, na herladen van automatiseringen en als de laatste pauze eindigt
   - trigger: homeassistant
     id: recheck
@@ -246,8 +308,10 @@ variables:
   ar_alerts: !input alert_redux_alerts
   status: !input status_helpers
   status_ok: !input status_ok_text
+  meter_alerts: !input meter_alert_redux_alerts
+  meter_title: !input meter_title
   # leeg = (nog) geen lek; wordt bij "recheck" en na de stilteperiode opnieuw bepaald
-  reden: "{{ trigger.id if trigger.id in ['continu', 'geen_nul', 'sensor'] else '' }}"
+  reden: "{{ trigger.id if trigger.id in ['continu', 'geen_nul', 'sensor', 'meter'] else '' }}"
 
 conditions:
   # trigger "continu" met duur 0 betekent: controle uit
@@ -309,11 +373,19 @@ actions:
             leak_start: >-
               {% if reden == 'continu' %}{{ now() - timedelta(minutes=flow_min | float(0)) }}
               {%- elif reden == 'geen_nul' %}{{ now() - timedelta(hours=zero_hours | float(0)) }}
+              {%- elif reden == 'meter' %}{{ now() - timedelta(hours=dead_hours | float(0)) }}
               {%- else %}{{ now() }}{% endif %}
+            # storing gebruikt eigen titel en alert; geen lek-statustekst en geen extra acties
+            is_meter: "{{ reden == 'meter' }}"
+            msg_title: "{{ meter_title if reden == 'meter' else title }}"
+            alerts_now: "{{ meter_alerts if reden == 'meter' else ar_alerts }}"
             bericht: >-
               {% set f = states(flow_entity) | float(0) | round(1) %}
               {% if reden == 'continu' %}
               Het water loopt al {{ flow_min | int }} minuten onafgebroken ({{ f }} L/min nu).
+              {% elif reden == 'meter' %}
+              Al {{ dead_hours | int }} uur geen waterverbruik gemeten terwijl er iemand thuis is
+              (meter: {{ states(flow_entity) }}). Controleer de watermeter: kapot, uit of geen verbinding?
               {% elif reden == 'sensor' %}
               Lekdetectie: {{ leak_list | select('is_state', 'on') | map('state_attr', 'friendly_name') | join(', ') }} ({{ f }} L/min nu).
               {% else %}
@@ -323,19 +395,19 @@ actions:
 
         - if:
             - condition: template
-              value_template: "{{ ar_alerts | count > 0 }}"
+              value_template: "{{ alerts_now | count > 0 }}"
           then:
             - action: alert_redux.fire
               continue_on_error: true
               target:
-                entity_id: "{{ ar_alerts }}"
+                entity_id: "{{ alerts_now }}"
               data:
                 data:
                   reden: "{{ reden }}"
                   bericht: "{{ bericht }}"
         - if:
             - condition: template
-              value_template: "{{ status | count > 0 }}"
+              value_template: "{{ status | count > 0 and not is_meter }}"
           then:
             - action: input_text.set_value
               continue_on_error: true
@@ -343,8 +415,12 @@ actions:
                 entity_id: "{{ status }}"
               data:
                 value: "{{ bericht[:255] }}"
-        - choose: []
-          default: !input extra_actions
+        - if:
+            - condition: template
+              value_template: "{{ not is_meter }}"
+          then:
+            - choose: []
+              default: !input extra_actions
         # de melding als laatste: een meldingsdienst die faalt of niet bestaat, mag alert, statustekst
         # en extra acties (bv. kraan dicht) niet tegenhouden
         - if:
@@ -354,7 +430,7 @@ actions:
             - action: "{{ svc | trim }}"
               continue_on_error: true
               data:
-                title: "{{ title }}"
+                title: "{{ msg_title }}"
                 message: "{{ bericht }}"
 
         # wachten tot het voorbij is; tussendoor herhalen. Alleen een echt getal telt als "voorbij",
@@ -365,6 +441,7 @@ actions:
                   {% set s = states(flow_entity) %}
                   {% if reden == 'sensor' %}{{ leak_list | select('is_state', 'off') | list | count == leak_list | count }}
                   {%- elif reden == 'continu' %}{{ s | is_number and s | float <= threshold | float(0) }}
+                  {%- elif reden == 'meter' %}{{ (s | is_number and s | float > 0) or leak_list | select('is_state', 'on') | list | count > 0 }}
                   {%- else %}{{ s | is_number and s | float == 0 }}{% endif %}
                 timeout:
                   minutes: "{{ repeat_min | int(0) if repeat_min | int(0) > 0 else 10080 }}"
@@ -376,13 +453,14 @@ actions:
                   - variables:
                       herinnering: >-
                         {% set m = ((now() - (leak_start | as_datetime)).total_seconds() / 60) | int %}
-                        {% if reden == 'sensor' %}Nog steeds lek gemeld na {{ m }} minuten:
+                        {% if reden == 'meter' %}Watermeter meet nog steeds niets ({{ (m / 60) | round(1) }} uur, meter: {{ states(flow_entity) }}).
+                        {%- elif reden == 'sensor' %}Nog steeds lek gemeld na {{ m }} minuten:
                         {{ leak_list | select('is_state', 'on') | map('state_attr', 'friendly_name') | join(', ') }}
                         {%- else %}Nog steeds: water loopt al {{ m }} minuten{% endif %}
-                        ({{ states(flow_entity) | float(0) | round(1) }} L/min nu).
+                        {%- if reden != 'meter' %} ({{ states(flow_entity) | float(0) | round(1) }} L/min nu).{% endif %}
                   - if:
                       - condition: template
-                        value_template: "{{ status | count > 0 }}"
+                        value_template: "{{ status | count > 0 and not is_meter }}"
                     then:
                       - action: input_text.set_value
                         continue_on_error: true
@@ -397,7 +475,7 @@ actions:
                       - action: "{{ svc | trim }}"
                         continue_on_error: true
                         data:
-                          title: "{{ title }}"
+                          title: "{{ msg_title }}"
                           message: "{{ herinnering }}"
             until:
               - condition: template
@@ -405,15 +483,15 @@ actions:
 
         - if:
             - condition: template
-              value_template: "{{ ar_alerts | count > 0 }}"
+              value_template: "{{ alerts_now | count > 0 }}"
           then:
             - action: alert_redux.dismiss
               continue_on_error: true
               target:
-                entity_id: "{{ ar_alerts }}"
+                entity_id: "{{ alerts_now }}"
         - if:
             - condition: template
-              value_template: "{{ status | count > 0 }}"
+              value_template: "{{ status | count > 0 and not is_meter }}"
           then:
             - action: input_text.set_value
               continue_on_error: true
@@ -421,21 +499,31 @@ actions:
                 entity_id: "{{ status }}"
               data:
                 value: "{{ status_ok }}"
-        - choose: []
-          default: !input resolved_actions
         - if:
             - condition: template
-              value_template: "{{ send_resolved and svc | trim != '' }}"
+              value_template: "{{ not is_meter }}"
+          then:
+            - choose: []
+              default: !input resolved_actions
+        - if:
+            - condition: template
+              # bij een storing alleen "meet weer" als de meter echt weer meet (niet als een lek-sensor het wachten afbrak)
+              value_template: >-
+                {% set s = states(flow_entity) %}
+                {{ send_resolved and svc | trim != ''
+                   and (not is_meter or (s | is_number and s | float > 0)) }}
           then:
             - action: "{{ svc | trim }}"
               continue_on_error: true
               data:
-                title: "✅ {{ 'Lekmelding voorbij' if reden == 'sensor' else 'Water gestopt' }}"
+                title: "✅ {{ 'Watermeter meet weer' if reden == 'meter' else ('Lekmelding voorbij' if reden == 'sensor' else 'Water gestopt') }}"
                 message: >-
                   {% set m = ((now() - (leak_start | as_datetime)).total_seconds() / 60) | int %}
-                  {% if reden == 'sensor' %}De lekdetectie meldt geen lek meer (na ongeveer {{ m }} minuten).
+                  {% if reden == 'meter' %}De watermeter meet weer waterverbruik.
+                  {%- elif reden == 'sensor' %}De lekdetectie meldt geen lek meer (na ongeveer {{ m }} minuten).
                   {%- else %}Het water staat weer stil (na ongeveer {{ m }} minuten).{% endif %}
+        # stilteperiode alleen na een lek; na een storing meteen door (een lek-sensor kan het wachten hebben afgebroken)
         - delay:
-            minutes: "{{ cooldown | int(0) }}"
+            minutes: "{{ 0 if is_meter else cooldown | int(0) }}"
         # na de stilteperiode opnieuw kijken: wat in die tijd begon, wordt alsnog gemeld
         - sequence: *recheck

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.3 (alpha)
+- Blueprint **Waterlek**: nieuwe storingscontrole **watermeter stil**. Is er een ingesteld aantal uren iemand thuis terwijl de meter niets meet (of onbereikbaar is), dan volgt een melding dat de meter mogelijk kapot of uit is, en een bericht als hij weer meet. Eigen titel en eigen (optioneel) Alert Redux-alert; geen lek-statustekst en geen extra acties.
+
 ## 0.2.2 (alpha)
 - Blueprint **Waterlek** robuuster:
   - Na de stilteperiode, na een herstart of herladen en als een pauze eindigt, wordt opnieuw gecontroleerd. Een lek dat in die tijd begon (of al bezig was) wordt alsnog gemeld; bij continu doorstromen na de ingestelde duur.

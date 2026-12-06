@@ -174,7 +174,7 @@ Sends a notification through a notify service of your choice (e.g. `notify.mobil
 - **continuous flow**: flow above *y* L/min for more than *x* minutes (default 30 min, 0.5 L/min);
 - **no zero moment**: *z* hours without a single moment of zero flow (off by default; 3–4 hours catches a running toilet).
 
-Also: a quiet period after each notification (default 60 min), entities that pause the check (e.g. "watering the garden") and room for extra actions, such as turning on an `alert` helper or closing a valve. Requires a flow sensor in L/min (the same as the card's `water_flow`) and Home Assistant 2024.10 or later.
+While the leak continues a reminder is sent (hourly by default, 0 = off), and a "water stopped" message once the flow stops (can be turned off). Also: a short quiet period afterwards (default 15 min), entities that pause the check (e.g. "watering the garden") and room for extra actions, such as turning on an `alert` helper or closing a valve. Requires a flow sensor in L/min (the same as the card's `water_flow`) and Home Assistant 2024.10 or later.
 
 Manual import: **Settings → Automations → Blueprints → Import blueprint** and paste
 `https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/waterlek.yaml`.

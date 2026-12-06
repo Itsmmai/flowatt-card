@@ -16,6 +16,8 @@ blueprint:
 
     Zolang het lek doorgaat volgt een herinnering (standaard elk uur), en een bericht zodra het water weer stilstaat.
     Daarna een korte stilteperiode, zodat steeds kort stoppen en weer lopen geen reeks meldingen geeft.
+    Na de stilteperiode, na een herstart of herladen en als een pauze eindigt, wordt opnieuw gecontroleerd,
+    zodat een lek dat in die tijd begon alsnog gemeld wordt.
     Hoort bij de Flowatt-kaart, maar werkt met elke doorstromingssensor in L/min.
   domain: automation
   author: Itsmmai
@@ -139,7 +141,8 @@ blueprint:
           description: >-
             De notify-dienst die de melding verstuurt, bv. notify.mobile_app_telefoon, notify.pushover
             of notify.notify. Zie Ontwikkelhulpmiddelen → Acties voor de namen.
-            Leeg laten als je alleen Alert Redux of een statustekst gebruikt.
+            Leeg laten als je alleen Alert Redux of een statustekst gebruikt. Controleer de naam goed:
+            een dienst die niet bestaat stopt de automatisering (alert, statustekst en extra acties zijn dan al gedaan).
           default: ""
           selector:
             text:
@@ -169,8 +172,8 @@ blueprint:
         cooldown_minutes:
           name: Stilteperiode
           description: >-
-            Nadat een lek voorbij is zo lang geen nieuwe lekmelding sturen,
-            tegen een reeks meldingen als het water steeds kort stopt en weer gaat lopen.
+            Nadat een lek voorbij is zo lang wachten voor een nieuwe lekmelding, tegen een reeks meldingen als het
+            water steeds kort stopt en weer gaat lopen. Daarna wordt meteen gecontroleerd of er weer een lek is.
           default: 15
           selector:
             number:
@@ -318,16 +321,6 @@ actions:
               Mogelijk een doorlopend toilet of lekkende kraan.
               {% endif %}
 
-        # melden; een mislukte melding mag de extra acties (bv. kraan dicht) niet tegenhouden
-        - if:
-            - condition: template
-              value_template: "{{ svc | trim != '' }}"
-          then:
-            - action: "{{ svc | trim }}"
-              continue_on_error: true
-              data:
-                title: "{{ title }}"
-                message: "{{ bericht }}"
         - if:
             - condition: template
               value_template: "{{ ar_alerts | count > 0 }}"
@@ -352,6 +345,17 @@ actions:
                 value: "{{ bericht[:255] }}"
         - choose: []
           default: !input extra_actions
+        # de melding als laatste: een meldingsdienst die faalt of niet bestaat, mag alert, statustekst
+        # en extra acties (bv. kraan dicht) niet tegenhouden
+        - if:
+            - condition: template
+              value_template: "{{ svc | trim != '' }}"
+          then:
+            - action: "{{ svc | trim }}"
+              continue_on_error: true
+              data:
+                title: "{{ title }}"
+                message: "{{ bericht }}"
 
         # wachten tot het voorbij is; tussendoor herhalen. Alleen een echt getal telt als "voorbij",
         # zodat een sensor die even 'unavailable' is geen onterecht "opgelost" geeft.
@@ -378,15 +382,6 @@ actions:
                         ({{ states(flow_entity) | float(0) | round(1) }} L/min nu).
                   - if:
                       - condition: template
-                        value_template: "{{ svc | trim != '' }}"
-                    then:
-                      - action: "{{ svc | trim }}"
-                        continue_on_error: true
-                        data:
-                          title: "{{ title }}"
-                          message: "{{ herinnering }}"
-                  - if:
-                      - condition: template
                         value_template: "{{ status | count > 0 }}"
                     then:
                       - action: input_text.set_value
@@ -395,22 +390,19 @@ actions:
                           entity_id: "{{ status }}"
                         data:
                           value: "{{ herinnering[:255] }}"
+                  - if:
+                      - condition: template
+                        value_template: "{{ svc | trim != '' }}"
+                    then:
+                      - action: "{{ svc | trim }}"
+                        continue_on_error: true
+                        data:
+                          title: "{{ title }}"
+                          message: "{{ herinnering }}"
             until:
               - condition: template
                 value_template: "{{ wait.completed }}"
 
-        - if:
-            - condition: template
-              value_template: "{{ send_resolved and svc | trim != '' }}"
-          then:
-            - action: "{{ svc | trim }}"
-              continue_on_error: true
-              data:
-                title: "✅ {{ 'Lekmelding voorbij' if reden == 'sensor' else 'Water gestopt' }}"
-                message: >-
-                  {% set m = ((now() - (leak_start | as_datetime)).total_seconds() / 60) | int %}
-                  {% if reden == 'sensor' %}De lekdetectie meldt geen lek meer (na ongeveer {{ m }} minuten).
-                  {%- else %}Het water staat weer stil (na ongeveer {{ m }} minuten).{% endif %}
         - if:
             - condition: template
               value_template: "{{ ar_alerts | count > 0 }}"
@@ -431,6 +423,18 @@ actions:
                 value: "{{ status_ok }}"
         - choose: []
           default: !input resolved_actions
+        - if:
+            - condition: template
+              value_template: "{{ send_resolved and svc | trim != '' }}"
+          then:
+            - action: "{{ svc | trim }}"
+              continue_on_error: true
+              data:
+                title: "✅ {{ 'Lekmelding voorbij' if reden == 'sensor' else 'Water gestopt' }}"
+                message: >-
+                  {% set m = ((now() - (leak_start | as_datetime)).total_seconds() / 60) | int %}
+                  {% if reden == 'sensor' %}De lekdetectie meldt geen lek meer (na ongeveer {{ m }} minuten).
+                  {%- else %}Het water staat weer stil (na ongeveer {{ m }} minuten).{% endif %}
         - delay:
             minutes: "{{ cooldown | int(0) }}"
         # na de stilteperiode opnieuw kijken: wat in die tijd begon, wordt alsnog gemeld

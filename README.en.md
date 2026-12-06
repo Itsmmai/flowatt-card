@@ -31,7 +31,7 @@ An energy dashboard for Home Assistant in a single card, built for a wall tablet
 
 ### Manual
 1. Copy `dist/flowatt-card.js` to `/config/www/flowatt/`.
-2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.1`, type **JavaScript module**.
+2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/flowatt/flowatt-card.js?v=0.2.2`, type **JavaScript module**.
 
 ## Usage
 
@@ -175,7 +175,7 @@ Sends a notification through a notify service of your choice (e.g. `notify.mobil
 - **no zero moment**: *z* hours without a single moment of zero flow (off by default; 3–4 hours catches a running toilet);
 - **existing leak sensor**: a leak detector or your water meter's own leak detection turns on (e.g. *Continuous flow leak*, *Micro leak* of a WaterP1). Only want that? Set the continuous-flow duration to 0.
 
-While the leak continues a reminder is sent (hourly by default, 0 = off), and a "water stopped" message once the flow stops (can be turned off). Also: a short quiet period afterwards (default 15 min), entities that pause the check (e.g. "watering the garden") and room for extra actions, such as turning on an `alert` helper or closing a valve. Requires a flow sensor in L/min (the same as the card's `water_flow`) and Home Assistant 2024.10 or later.
+While the leak continues a reminder is sent (hourly by default, 0 = off), and a "water stopped" message once the flow stops (can be turned off). Also: a short quiet period afterwards (default 15 min), entities that pause the check (e.g. "watering the garden") and room for extra actions, such as turning on an `alert` helper or closing a valve. Requires a flow sensor in L/min (the same as the card's `water_flow`) and Home Assistant 2025.4 or later.
 
 **Alerters.** Instead of (or next to) a plain notification the blueprint can also:
 - fire a manual **Alert Redux** alert (`alert_redux.fire`, with `fire_data.reden` and `fire_data.bericht`) and dismiss it when it's over. Alert Redux then handles reminders, acknowledging and snoozing; create a *manual* alert in Alert Redux with e.g. `{{ fire_data.bericht }}` as message;

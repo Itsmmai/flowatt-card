@@ -3,7 +3,7 @@
  * Eén bestand, geen dependencies. Laden als resource: /local/flowatt/flowatt-card.js
  * Gebruik:  type: custom:flowatt-card   (alle entiteiten hebben defaults, overschrijfbaar)
  */
-const FW_VERSION = "0.3.1";
+const FW_VERSION = "0.3.2";
 
 const FW_DEFAULTS = {
   sections: ["header", "flow", "car", "solar", "prices", "usage", "water", "gas"],
@@ -1222,6 +1222,14 @@ class FlowattCard extends HTMLElement {
     };
     const MARGIN = 0.003; // 0,3 ct: daaronder "gelijk"
     const pick = (hp, gas) => (hp < gas - MARGIN ? "hp" : hp > gas + MARGIN ? "gas" : "eq");
+    // zekerheid: houdt het advies stand als de COP (incl. temperatuurverwachting) m% hoger of lager uitvalt?
+    const SURE = ["zeker", "vrij zeker", "minder zeker", "onzeker"];
+    const level = (r, m) => {
+      if (r.advice === "mix") return 2;
+      if (r.advice === "eq") return 3;
+      const holds = (f) => pick(r.hp / (1 - m * f), r.gas) === r.advice && pick(r.hp / (1 + m * f), r.gas) === r.advice;
+      return holds(1) ? 0 : holds(0.5) ? 1 : holds(0.25) ? 2 : 3;
+    };
     const win = (end) => {
       let w = 0, sp = 0, sh = 0, sg = 0, sc = 0, st = 0, wt = 0, cheap = 0, last = now;
       for (const p of el) {
@@ -1245,13 +1253,14 @@ class FlowattCard extends HTMLElement {
     let sw = null;
     for (const p of el) { if (p.from <= now || p.from > now + 4 * 3600000) continue; const a = advAt(p); if (a !== a0 && a !== "eq") { sw = { t: p.from, advice: a }; break; } }
     const P = [
-      { k: "now", label: "Nu", sure: "zeker", lvl: 0, r: win(cur.till) },
-      { k: "h2", label: "Komende 2 uur", sure: "vrij zeker", lvl: 1, r: win(now + 2 * 3600000) },
-      { k: "h4", label: "Komende 4 uur", sure: "minder zeker", lvl: 2, r: win(now + 4 * 3600000) },
+      { k: "now", label: "Nu", m: 0.1, r: win(cur.till) },
+      { k: "h2", label: "Komende 2 uur", m: 0.15, r: win(now + 2 * 3600000) },
+      { k: "h4", label: "Komende 4 uur", m: 0.2, r: win(now + 4 * 3600000) },
       this._dayStart(1) - now >= 4 * 3600000
-        ? { k: "day", label: "Rest van vandaag", sure: "onzeker", lvl: 3, r: win(this._dayStart(1)) }
-        : { k: "night", label: "Vannacht", sure: "onzeker", lvl: 3, r: win(this._dayStart(1) + 7 * 3600000) },
+        ? { k: "day", label: "Rest van vandaag", m: 0.3, r: win(this._dayStart(1)) }
+        : { k: "night", label: "Vannacht", m: 0.3, r: win(this._dayStart(1) + 7 * 3600000) },
     ];
+    P.forEach((p) => { p.lvl = p.r ? level(p.r, p.m) : 3; p.sure = SURE[p.lvl]; });
     return { tNow, periods: P, sw, forecast: fc.length > 0 };
   }
 
@@ -1291,11 +1300,12 @@ class FlowattCard extends HTMLElement {
     const bar = (lbl, v, cls) => `<div class="hbar"><span>${lbl}</span><i><em class="${cls}" style="width:${Math.max(3, (v / max) * 100).toFixed(1)}%"></em></i><b>${ct(v)}</b></div>`;
     pg.innerHTML = H.periods.map((p) => {
       const r = p.r;
-      if (!r) return `<div class="hcard"><h4>${p.label}</h4><div class="hrow"></div><div class="nodata">Geen prijzen</div><small class="hsplit"></small><div></div><div></div><div></div></div>`;
+      if (!r) return `<div class="hcard"><h4>${p.label}</h4><small class="hrow"></small><div class="hsure"></div><div class="nodata">Geen prijzen</div><small class="hsplit"></small><div></div><div></div><div></div></div>`;
       const split = `${_e(name).toLowerCase()} ${nl(r.share * 100)}% · gas ${nl((1 - r.share) * 100)}%`;
       return `<div class="hcard ${r.advice}">
         <h4>${p.label}</h4>
-        <div class="hrow"><small>tot ${hhmm(new Date(r.end))}${r.short ? " (prijzen tot hier)" : ""}</small><span class="sure s${p.lvl}">${p.sure}</span></div>
+        <small class="hrow">tot ${hhmm(new Date(r.end))}${r.short ? " (prijzen tot hier)" : ""}</small>
+        <div class="hsure"><span class="sure s${p.lvl}">${p.sure}</span></div>
         <div class="hadv"><ha-icon icon="${ICON[r.advice]}"></ha-icon><b>${WORD[r.advice]}</b></div>
         <small class="hsplit">${r.advice === "eq" || r.share === 0 || r.share === 1 ? "" : split}</small>
         ${bar(_e(name), r.hp, "hp")}${bar("Gas", r.gas, "gas")}
@@ -1304,7 +1314,7 @@ class FlowattCard extends HTMLElement {
     }).join("");
     const kwh = parseFloat(c.gas_kwh_per_m3) || 9.77, eff = parseFloat(c.gas_efficiency) || 0.9;
     const c5 = parseFloat(c.cop_at_5) || 3, sl = parseFloat(c.cop_slope); const slope = Number.isFinite(sl) ? sl : 0.08;
-    this._set("#hfoot", `Bedragen in ct per kWh warmte. Gas: gasprijs ÷ (${nl(kwh, 2)} kWh/m³ × ${nl(eff * 100)}% ketelrendement). ${name}: stroomprijs ÷ COP; COP geschat uit de buitentemperatuur (${nl(c5, 1)} bij 5 °C, ${nl(slope, 2)} per graad). Stroomprijzen liggen vast; de onzekerheid zit in de temperatuurverwachting${H.forecast ? "" : " (geen uurverwachting beschikbaar: huidige temperatuur gebruikt)"} en de COP-schatting. Eigen zonnestroom en thuisaccu zijn niet meegerekend.`);
+    this._set("#hfoot", `Bedragen in ct per kWh warmte. Gas: gasprijs ÷ (${nl(kwh, 2)} kWh/m³ × ${nl(eff * 100)}% ketelrendement). ${name}: stroomprijs ÷ COP; COP geschat uit de buitentemperatuur (${nl(c5, 1)} bij 5 °C, ${nl(slope, 2)} per graad). Stroomprijzen liggen vast; de onzekerheid zit in de temperatuurverwachting${H.forecast ? "" : " (geen uurverwachting beschikbaar: huidige temperatuur gebruikt)"} en de COP-schatting. Zeker = het advies blijft hetzelfde als de COP 10% (nu) tot 30% (rest van de dag) anders uitvalt. Eigen zonnestroom en thuisaccu zijn niet meegerekend.`);
   }
 
   // ================= popups =================
@@ -1743,14 +1753,15 @@ small { color:var(--mut); font-size:12px; }
 .hcard { padding:10px 12px; border-radius:14px; border:1px solid var(--line); background:color-mix(in srgb,var(--surface) 55%,transparent); display:flex; flex-direction:column; gap:6px; }
 @supports (grid-template-rows: subgrid) {
   .hgrid { row-gap:0; }
-  .hcard { display:grid; grid-row:span 7; grid-template-rows:subgrid; row-gap:6px; align-content:start; margin-bottom:10px; }
+  .hcard { display:grid; grid-row:span 8; grid-template-rows:subgrid; row-gap:6px; align-content:start; margin-bottom:10px; }
   .hcard > * { align-self:start; }
 }
 .hcard h4 { margin:0; font-size:14px; }
-.hrow { display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:11px; color:var(--mut); }
+.hrow { font-size:11px; color:var(--mut); }
+.hsure { margin-top:-2px; }
 .hsplit { font-size:11px; color:var(--mut); margin-top:-4px; min-height:0; }
 .hsplit:empty { margin-top:-6px; }
-.hrow { flex-wrap:wrap; row-gap:4px; } .hrow small { white-space:nowrap; }
+
 .sure { font-size:10px; font-weight:700; padding:2px 7px; border-radius:8px; text-transform:uppercase; letter-spacing:.3px; white-space:nowrap; }
 .sure.s0 { background:color-mix(in srgb,var(--green) 22%,transparent); color:var(--green); }
 .sure.s1 { background:color-mix(in srgb,var(--teal) 22%,transparent); color:var(--teal); }

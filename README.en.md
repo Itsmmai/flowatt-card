@@ -165,6 +165,8 @@ Calculation, in cents per kWh of heat:
 - **Gas**: gas price ÷ (`gas_kwh_per_m3` × `gas_efficiency`). If the gas price sensor has a `prices` attribute, the hourly price is used.
 - **Heat pump/AC**: electricity price ÷ COP. The COP is estimated from the outdoor temperature: `cop_at_5` + `cop_slope` × (temperature − 5), limited to `cop_min`…`cop_max`. Now: `outside_temp` (or the weather entity); later: the weather entity's hourly forecast.
 
+The label per period tells how certain the advice is: *zeker* (certain) if the advice stays the same when the COP turns out 10% (now), 15% (2 h), 20% (4 h) or 30% (rest of day) higher or lower; with a smaller margin *vrij zeker*, *minder zeker* or *onzeker*.
+
 Needs `price` (with `prices`) and `gas_price`; `outside_temp` makes it more accurate. Own solar power and home battery are not taken into account.
 
 | Option | Meaning |

@@ -85,7 +85,7 @@ for (const k of ["header", "flow", "car", "solar", "prices", "usage", "water", "
     if (got?.pv_power !== "sensor.nieuw") throw new Error("wijziging niet doorgegeven");
     console.log("ok   editor entiteiten"); } catch (e) { fail++; console.log(`FOUT editor entiteiten: ${e.message}`); } }
 // verwarmingsadvies: goedkope stroom bij 5 °C → airco; dure stroom → gas
-for (const [eur, want] of [[0.30, "hp"], [0.90, "gas"]]) {
+for (const [eur, want, allSure] of [[0.30, "hp", true], [0.90, "gas", true], [0.62, "gas", false]]) {
   const t0 = Date.now() - 60000, slots = [...Array(24)].map((_, i) => ({ from: new Date(t0 + i * 900000).toISOString(), till: new Date(t0 + (i + 1) * 900000).toISOString(), price: eur }));
   const h = { ...hass, states: { ...states, "sensor.ep": { state: String(eur), attributes: { prices: slots } }, "sensor.gp": { state: "1.7", attributes: {} }, "sensor.tb": { state: "5", attributes: {} } } };
   const el = document.createElement("flowatt-card"); document.body.appendChild(el);
@@ -95,6 +95,8 @@ for (const [eur, want] of [[0.30, "hp"], [0.90, "gas"]]) {
     if (!chip.classList.contains(want)) throw new Error(`advies ${chip.className}, verwacht ${want}`);
     el._openPop("heat"); await wait(20);
     if (el.shadowRoot.querySelectorAll(".hcard").length !== 4) throw new Error("popup mist periodes");
+    const sure = el.shadowRoot.querySelectorAll(".sure.s0").length;
+    if (allSure ? sure !== 4 : sure === 4) throw new Error(`zekerheid: ${sure}x zeker bij ${eur}`);
     console.log(`ok   verwarmingsadvies ${eur} → ${want}`);
   } catch (e) { fail++; console.log(`FOUT verwarmingsadvies ${eur}: ${e.message}`); }
 }

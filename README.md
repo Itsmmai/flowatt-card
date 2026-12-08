@@ -166,6 +166,8 @@ Rekenwijze, in ct per kWh warmte:
 - **Gas**: gasprijs ÷ (`gas_kwh_per_m3` × `gas_efficiency`). Heeft de gasprijssensor een attribuut `prices`, dan telt de prijs per uur mee.
 - **Warmtepomp/airco**: stroomprijs ÷ COP. De COP wordt geschat uit de buitentemperatuur: `cop_at_5` + `cop_slope` × (temperatuur − 5), begrensd tussen `cop_min` en `cop_max`. Nu: `outside_temp` (of het weer); later: de uurverwachting van de weerentiteit.
 
+Het label per periode zegt hoe zeker het advies is: *zeker* als het advies gelijk blijft wanneer de COP 10% (nu), 15% (2 uur), 20% (4 uur) of 30% (rest van de dag) hoger of lager uitvalt; bij een kleiner verschil *vrij zeker*, *minder zeker* of *onzeker*.
+
 Nodig: `price` (met `prices`) en `gas_price`; `outside_temp` maakt het nauwkeuriger. Eigen zonnestroom en thuisaccu worden niet meegerekend.
 
 | Optie | Betekenis |

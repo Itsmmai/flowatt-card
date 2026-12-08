@@ -158,6 +158,24 @@ From that name the card derives the loadpoint (`evcc_wallbox`) and fills in by i
 ### Today, gas and water
 `grid_import_today`, `grid_export_today`, `power_cost_today`, `power_balance_today`, `gas_today`, `gas_price`, `gas_stat` (gas meter with statistics), `outside_temp`, `water_today` (m³), `water_flow` (L/min), `water_price`, `water_stat` (water meter with statistics).
 
+### Heating advice: gas or heat pump?
+With `heat_advice: true` the header shows an icon telling whether heating with gas (boiler) or with the heat pump/air conditioner is cheaper right now. Tap it for a popup comparing **now**, the **next 2 hours**, the **next 4 hours** and the **rest of today** (late in the evening: tonight until 07:00), each with how certain it is. If the cheapest option changes within a period it says *Wisselen* (switch) with the split.
+
+Calculation, in cents per kWh of heat:
+- **Gas**: gas price ÷ (`gas_kwh_per_m3` × `gas_efficiency`). If the gas price sensor has a `prices` attribute, the hourly price is used.
+- **Heat pump/AC**: electricity price ÷ COP. The COP is estimated from the outdoor temperature: `cop_at_5` + `cop_slope` × (temperature − 5), limited to `cop_min`…`cop_max`. Now: `outside_temp` (or the weather entity); later: the weather entity's hourly forecast.
+
+Needs `price` (with `prices`) and `gas_price`; `outside_temp` makes it more accurate. Own solar power and home battery are not taken into account.
+
+| Option | Meaning |
+|---|---|
+| `heat_advice` | Icon and popup on (`false`) |
+| `heat_pump_name` | Name of the heat pump/AC (`Airco`) |
+| `cop_at_5`, `cop_slope` | Estimated COP at 5 °C (`3`) and change per degree (`0.08`) |
+| `cop_min`, `cop_max` | COP limits (`1.5`, `5`) |
+| `gas_efficiency` | Boiler efficiency (`0.9`) |
+| `gas_kwh_per_m3` | Energy content of natural gas in kWh/m³ (`9.77`) |
+
 ### Battery popup
 `soh`, `cell_temp`, `pcs_temp`, `grid_status`, `running_state`, `load_today`, `batt_in_today`, `batt_out_today`, and for the energy statistics the cumulative counters `acc_pv`, `acc_load`, `acc_grid_in`, `acc_grid_out`, `acc_batt_in`, `acc_batt_out`. Gauge scale: `pv_max` (kW).
 

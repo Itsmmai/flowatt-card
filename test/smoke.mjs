@@ -84,6 +84,31 @@ for (const k of ["header", "flow", "car", "solar", "prices", "usage", "water", "
     inp.value = "sensor.nieuw"; inp.dispatchEvent(new Event("change"));
     if (got?.pv_power !== "sensor.nieuw") throw new Error("wijziging niet doorgegeven");
     console.log("ok   editor entiteiten"); } catch (e) { fail++; console.log(`FOUT editor entiteiten: ${e.message}`); } }
+// verwarmingsadvies: goedkope stroom bij 5 °C → airco; dure stroom → gas
+for (const [eur, want] of [[0.30, "hp"], [0.90, "gas"]]) {
+  const t0 = Date.now() - 60000, slots = [...Array(24)].map((_, i) => ({ from: new Date(t0 + i * 900000).toISOString(), till: new Date(t0 + (i + 1) * 900000).toISOString(), price: eur }));
+  const h = { ...hass, states: { ...states, "sensor.ep": { state: String(eur), attributes: { prices: slots } }, "sensor.gp": { state: "1.7", attributes: {} }, "sensor.tb": { state: "5", attributes: {} } } };
+  const el = document.createElement("flowatt-card"); document.body.appendChild(el);
+  try { el.setConfig({ heat_advice: true, price: "sensor.ep", gas_price: "sensor.gp", outside_temp: "sensor.tb" }); el.hass = h; await wait(50); el.hass = { ...h }; await wait(50);
+    const chip = el.shadowRoot.querySelector("#heatchip");
+    if (!chip || chip.hidden) throw new Error("geen verwarmingsicoon");
+    if (!chip.classList.contains(want)) throw new Error(`advies ${chip.className}, verwacht ${want}`);
+    el._openPop("heat"); await wait(20);
+    if (el.shadowRoot.querySelectorAll(".hcard").length !== 4) throw new Error("popup mist periodes");
+    console.log(`ok   verwarmingsadvies ${eur} → ${want}`);
+  } catch (e) { fail++; console.log(`FOUT verwarmingsadvies ${eur}: ${e.message}`); }
+}
+{ const el = document.createElement("flowatt-card"); document.body.appendChild(el);
+  try { el.setConfig({ heat_advice: true }); el.hass = hass; await wait(50);
+    if (!el.shadowRoot.querySelector("#heatchip")?.hidden) throw new Error("icoon zichtbaar zonder prijzen");
+    console.log("ok   verwarmingsadvies zonder prijzen"); } catch (e) { fail++; console.log(`FOUT verwarmingsadvies leeg: ${e.message}`); } }
+{ const ed = document.createElement("flowatt-card-editor"); document.body.appendChild(ed);
+  try { let got = null; ed.addEventListener("config-changed", (e) => { got = e.detail.config; });
+    ed.setConfig({ heat_advice: true }); ed.hass = hass;
+    const inp = ed.querySelector('input[data-f="cop_at_5"]'); if (!inp) throw new Error("geen COP-veld");
+    inp.value = "3,4"; inp.dispatchEvent(new Event("change"));
+    if (got?.cop_at_5 !== 3.4) throw new Error(`COP niet als getal opgeslagen: ${got?.cop_at_5}`);
+    console.log("ok   editor verwarmingsadvies"); } catch (e) { fail++; console.log(`FOUT editor verwarmingsadvies: ${e.message}`); } }
 await wait(300);
 if (errs.length) { fail += errs.length; console.log("async fouten:", errs.slice(0, 5)); }
 console.log(fail ? `${fail} fout(en)` : "alles ok");

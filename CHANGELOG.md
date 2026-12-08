@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.3 (alpha)
+- Verwarmingsadvies: periodes zijn nu **nu**, **komende 4 uur**, **komende 12 uur** en **komende 24 uur**. Zijn de prijzen nog niet 24 uur vooruit bekend (meestal vóór 13:00), dan wordt het laatste blok **rest van vandaag**. Marges voor *zeker*: 10%, 15%, 20% en 30%.
+
 ## 0.3.2 (alpha)
 - Verwarmingsadvies: het zekerheidslabel staat in elk blok op een eigen regel, zodat de labels altijd gelijk lopen.
 - Het label zegt nu hoe zeker het **advies** is, niet alleen hoe ver vooruit: blijft het advies gelijk als de COP 10% (nu), 15% (2 uur), 20% (4 uur) of 30% (rest van de dag) hoger of lager uitvalt, dan staat er *zeker*. Bij een klein verschil wordt het *vrij zeker*, *minder zeker* of *onzeker*; *Wisselen* is altijd *minder zeker*.

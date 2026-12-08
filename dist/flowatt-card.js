@@ -1222,6 +1222,14 @@ class FlowattCard extends HTMLElement {
     };
     const MARGIN = 0.003; // 0,3 ct: daaronder "gelijk"
     const pick = (hp, gas) => (hp < gas - MARGIN ? "hp" : hp > gas + MARGIN ? "gas" : "eq");
+    // zekerheid: houdt het advies stand als de COP (incl. temperatuurverwachting) m% hoger of lager uitvalt?
+    const SURE = ["zeker", "vrij zeker", "minder zeker", "onzeker"];
+    const level = (r, m) => {
+      if (r.advice === "mix") return 2;
+      if (r.advice === "eq") return 3;
+      const holds = (f) => pick(r.hp / (1 - m * f), r.gas) === r.advice && pick(r.hp / (1 + m * f), r.gas) === r.advice;
+      return holds(1) ? 0 : holds(0.5) ? 1 : holds(0.25) ? 2 : 3;
+    };
     const win = (end) => {
       let w = 0, sp = 0, sh = 0, sg = 0, sc = 0, st = 0, wt = 0, cheap = 0, last = now;
       for (const p of el) {
@@ -1245,13 +1253,14 @@ class FlowattCard extends HTMLElement {
     let sw = null;
     for (const p of el) { if (p.from <= now || p.from > now + 4 * 3600000) continue; const a = advAt(p); if (a !== a0 && a !== "eq") { sw = { t: p.from, advice: a }; break; } }
     const P = [
-      { k: "now", label: "Nu", sure: "zeker", lvl: 0, r: win(cur.till) },
-      { k: "h2", label: "Komende 2 uur", sure: "vrij zeker", lvl: 1, r: win(now + 2 * 3600000) },
-      { k: "h4", label: "Komende 4 uur", sure: "minder zeker", lvl: 2, r: win(now + 4 * 3600000) },
+      { k: "now", label: "Nu", m: 0.1, r: win(cur.till) },
+      { k: "h2", label: "Komende 2 uur", m: 0.15, r: win(now + 2 * 3600000) },
+      { k: "h4", label: "Komende 4 uur", m: 0.2, r: win(now + 4 * 3600000) },
       this._dayStart(1) - now >= 4 * 3600000
-        ? { k: "day", label: "Rest van vandaag", sure: "onzeker", lvl: 3, r: win(this._dayStart(1)) }
-        : { k: "night", label: "Vannacht", sure: "onzeker", lvl: 3, r: win(this._dayStart(1) + 7 * 3600000) },
+        ? { k: "day", label: "Rest van vandaag", m: 0.3, r: win(this._dayStart(1)) }
+        : { k: "night", label: "Vannacht", m: 0.3, r: win(this._dayStart(1) + 7 * 3600000) },
     ];
+    P.forEach((p) => { p.lvl = p.r ? level(p.r, p.m) : 3; p.sure = SURE[p.lvl]; });
     return { tNow, periods: P, sw, forecast: fc.length > 0 };
   }
 
@@ -1305,7 +1314,7 @@ class FlowattCard extends HTMLElement {
     }).join("");
     const kwh = parseFloat(c.gas_kwh_per_m3) || 9.77, eff = parseFloat(c.gas_efficiency) || 0.9;
     const c5 = parseFloat(c.cop_at_5) || 3, sl = parseFloat(c.cop_slope); const slope = Number.isFinite(sl) ? sl : 0.08;
-    this._set("#hfoot", `Bedragen in ct per kWh warmte. Gas: gasprijs ÷ (${nl(kwh, 2)} kWh/m³ × ${nl(eff * 100)}% ketelrendement). ${name}: stroomprijs ÷ COP; COP geschat uit de buitentemperatuur (${nl(c5, 1)} bij 5 °C, ${nl(slope, 2)} per graad). Stroomprijzen liggen vast; de onzekerheid zit in de temperatuurverwachting${H.forecast ? "" : " (geen uurverwachting beschikbaar: huidige temperatuur gebruikt)"} en de COP-schatting. Eigen zonnestroom en thuisaccu zijn niet meegerekend.`);
+    this._set("#hfoot", `Bedragen in ct per kWh warmte. Gas: gasprijs ÷ (${nl(kwh, 2)} kWh/m³ × ${nl(eff * 100)}% ketelrendement). ${name}: stroomprijs ÷ COP; COP geschat uit de buitentemperatuur (${nl(c5, 1)} bij 5 °C, ${nl(slope, 2)} per graad). Stroomprijzen liggen vast; de onzekerheid zit in de temperatuurverwachting${H.forecast ? "" : " (geen uurverwachting beschikbaar: huidige temperatuur gebruikt)"} en de COP-schatting. Zeker = het advies blijft hetzelfde als de COP 10% (nu) tot 30% (rest van de dag) anders uitvalt. Eigen zonnestroom en thuisaccu zijn niet meegerekend.`);
   }
 
   // ================= popups =================

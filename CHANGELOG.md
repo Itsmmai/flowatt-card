@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 (alpha)
+- Verwarmingsadvies: de vier blokken in de popup lopen nu gelijk (advies, balkjes en details op dezelfde hoogte), ook als een tijd- of zekerheidsregel afbreekt of de verdeling bij *Wisselen* ontbreekt.
+- Prijsbronnen zonder eindtijd per prijs werken nu ook; icoon bedienbaar met het toetsenbord; advies ververst ook bij een nieuwe weertemperatuur.
+
 ## 0.3.0 (alpha)
 - **Verwarmingsadvies** (`heat_advice: true`): icoon in de kop dat laat zien of verwarmen met gas of met de warmtepomp/airco nu goedkoper is, met het verschil per kWh warmte en wanneer dat omslaat. Tik erop voor een popup met nu, komende 2 uur, komende 4 uur en rest van vandaag (of vannacht), met hoe zeker elke periode is en *Wisselen* als het binnen een periode omslaat.
   - Gas: gasprijs (per uur als de sensor `prices` heeft) ÷ (kWh/m³ × ketelrendement). Warmtepomp: stroomprijs per kwartier ÷ COP, geschat uit buitentemperatuur nu en de uurverwachting van het weer.

@@ -98,6 +98,15 @@ for (const [eur, want] of [[0.30, "hp"], [0.90, "gas"]]) {
     console.log(`ok   verwarmingsadvies ${eur} → ${want}`);
   } catch (e) { fail++; console.log(`FOUT verwarmingsadvies ${eur}: ${e.message}`); }
 }
+// prijsbron zonder 'till' (alleen starttijden)
+{ const t0 = Date.now() - 60000, slots = [...Array(8)].map((_, i) => ({ start: new Date(t0 + i * 3600000).toISOString(), value: 0.25 }));
+  const h = { ...hass, states: { ...states, "sensor.ep2": { state: "0.25", attributes: { prices: slots } }, "sensor.gp": { state: "1.7", attributes: {} } } };
+  const el = document.createElement("flowatt-card"); document.body.appendChild(el);
+  try { el.setConfig({ heat_advice: true, price: "sensor.ep2", gas_price: "sensor.gp" }); el.hass = h; await wait(50); el.hass = { ...h }; await wait(50);
+    const chip = el.shadowRoot.querySelector("#heatchip");
+    if (!chip || chip.hidden || !chip.classList.contains("hp")) throw new Error(`advies ${chip?.className}`);
+    if (chip.getAttribute("tabindex") !== "0") throw new Error("icoon niet bereikbaar met toetsenbord");
+    console.log("ok   verwarmingsadvies zonder till"); } catch (e) { fail++; console.log(`FOUT verwarmingsadvies zonder till: ${e.message}`); } }
 { const el = document.createElement("flowatt-card"); document.body.appendChild(el);
   try { el.setConfig({ heat_advice: true }); el.hass = hass; await wait(50);
     if (!el.shadowRoot.querySelector("#heatchip")?.hidden) throw new Error("icoon zichtbaar zonder prijzen");

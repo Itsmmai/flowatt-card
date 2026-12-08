@@ -292,7 +292,7 @@ class FlowattCard extends HTMLElement {
             </div>
           </div>
           <div class="weather" id="weather"></div>
-          ${c.heat_advice ? `<div class="heat" id="heatchip" data-pop="heat" hidden><ha-icon id="heaticon" icon="mdi:fire"></ha-icon><div><b id="heatwhat">–</b><small id="heatsub"></small></div></div>` : ""}
+          ${c.heat_advice ? `<div class="heat" id="heatchip" data-pop="heat" role="button" tabindex="0" aria-label="Verwarmingsadvies" hidden><ha-icon id="heaticon" icon="mdi:fire"></ha-icon><div><b id="heatwhat">–</b><small id="heatsub"></small></div></div>` : ""}
           <div class="live"><span class="dot"></span>LIVE<div id="clock">--:--:--</div></div>
         </header>`,
       flow: `
@@ -493,6 +493,9 @@ class FlowattCard extends HTMLElement {
       })));
     this.shadowRoot.querySelectorAll("[data-pop]").forEach((el) => el.addEventListener("click", (e) => { e.stopPropagation(); this._openPop(el.dataset.pop); }));
     this.shadowRoot.querySelector("#mclose")?.addEventListener("click", () => this._closePop());
+    this.shadowRoot.querySelector("#heatchip")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this._openPop("heat"); }
+    });
     this.shadowRoot.querySelector("#modal")?.addEventListener("click", (e) => { if (e.target.id === "modal") this._closePop(); });
     this.shadowRoot.querySelector("#sk-prev")?.addEventListener("click", () => { this._skOff = (this._skOff || 0) - 1; this._accT = 0; this._update(); });
     this.shadowRoot.querySelector("#sk-next")?.addEventListener("click", () => { this._skOff = Math.min(0, (this._skOff || 0) + 1); this._accT = 0; this._update(); });
@@ -1188,10 +1191,15 @@ class FlowattCard extends HTMLElement {
   _heatCalc() {
     const c = this._config;
     const num = (v, d) => { const x = parseFloat(v); return Number.isFinite(x) ? x : d; };
-    const list = (id) => (this._st(id)?.attributes?.prices || [])
-      .map((p) => ({ from: new Date(p.from).getTime(), till: new Date(p.till).getTime(), price: parseFloat(p.price) }))
-      .filter((p) => Number.isFinite(p.price) && Number.isFinite(p.from) && Number.isFinite(p.till))
-      .sort((a, b) => a.from - b.from);
+    // zonder 'till' loopt een prijs tot de volgende (of een kwartier, als laatste)
+    const list = (id) => {
+      const l = (this._st(id)?.attributes?.prices || [])
+        .map((p) => ({ from: new Date(p.from ?? p.start).getTime(), till: new Date(p.till ?? p.end).getTime(), price: parseFloat(p.price ?? p.value) }))
+        .filter((p) => Number.isFinite(p.price) && Number.isFinite(p.from))
+        .sort((a, b) => a.from - b.from);
+      l.forEach((p, i) => { if (!Number.isFinite(p.till) || p.till <= p.from) p.till = l[i + 1] ? l[i + 1].from : p.from + 900000; });
+      return l;
+    };
     const now = Date.now();
     const el = list(c.price).filter((p) => p.till > now);
     const gasNow = this._num(c.gas_price);
@@ -1252,7 +1260,7 @@ class FlowattCard extends HTMLElement {
     const pg = this._$("#hgrid");
     if (!chip && !pg) return;
     const c = this._config;
-    const key = `${this._lastQ}|${this._st(c.price)?.last_updated}|${this._st(c.gas_price)?.last_updated}|${this._st(c.outside_temp)?.state}|${this._hourly?.length}|${this._pop}`;
+    const key = `${this._lastQ}|${this._st(c.price)?.last_updated}|${this._st(c.gas_price)?.last_updated}|${this._st(c.outside_temp)?.state}|${c.outside_temp ? "" : this._st(this._wid())?.last_updated}|${this._hourly?.length}|${this._pop}`;
     if (key === this._heatKey) return;
     this._heatKey = key;
     const H = this._heatCalc();
@@ -1267,6 +1275,7 @@ class FlowattCard extends HTMLElement {
     const diff = Math.abs(n.gas - n.hp);
     if (chip) {
       chip.className = `heat ${n.advice}`;
+      chip.setAttribute("aria-label", `Verwarmingsadvies: ${n.advice === "eq" ? "gas en " + name + " ongeveer gelijk" : WORD[n.advice] + " goedkoper"}`);
       this._$("#heaticon").setAttribute("icon", ICON[n.advice]);
     }
     this._set("#heatwhat", n.advice === "eq" ? "Gas ≈ " + name : `${WORD[n.advice]} goedkoper`);
@@ -1720,6 +1729,7 @@ small { color:var(--mut); font-size:12px; }
 .heat { display:flex; align-items:center; gap:8px; margin-left:14px; padding:6px 12px; border-radius:14px; cursor:pointer;
   border:1px solid var(--line); background:color-mix(in srgb,var(--surface) 70%,transparent); }
 .heat[hidden] { display:none; }
+.heat:focus-visible { outline:2px solid var(--cyan); outline-offset:2px; }
 .heat ha-icon { --mdc-icon-size:26px; color:var(--mut); }
 .heat.gas ha-icon { color:var(--orange); } .heat.hp ha-icon { color:var(--cyan); }
 .heat div { display:flex; flex-direction:column; line-height:1.15; }

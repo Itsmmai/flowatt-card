@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.2 (alpha)
+- Verwarmingsadvies: het zekerheidslabel staat in elk blok op een eigen regel, zodat de labels altijd gelijk lopen.
+
 ## 0.3.1 (alpha)
 - Verwarmingsadvies: de vier blokken in de popup lopen nu gelijk (advies, balkjes en details op dezelfde hoogte), ook als een tijd- of zekerheidsregel afbreekt of de verdeling bij *Wisselen* ontbreekt.
 - Prijsbronnen zonder eindtijd per prijs werken nu ook; icoon bedienbaar met het toetsenbord; advies ververst ook bij een nieuwe weertemperatuur.

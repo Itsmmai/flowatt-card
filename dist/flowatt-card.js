@@ -3,7 +3,7 @@
  * Eén bestand, geen dependencies. Laden als resource: /local/flowatt/flowatt-card.js
  * Gebruik:  type: custom:flowatt-card   (alle entiteiten hebben defaults, overschrijfbaar)
  */
-const FW_VERSION = "0.3.1";
+const FW_VERSION = "0.3.2";
 
 const FW_DEFAULTS = {
   sections: ["header", "flow", "car", "solar", "prices", "usage", "water", "gas"],
@@ -1291,11 +1291,12 @@ class FlowattCard extends HTMLElement {
     const bar = (lbl, v, cls) => `<div class="hbar"><span>${lbl}</span><i><em class="${cls}" style="width:${Math.max(3, (v / max) * 100).toFixed(1)}%"></em></i><b>${ct(v)}</b></div>`;
     pg.innerHTML = H.periods.map((p) => {
       const r = p.r;
-      if (!r) return `<div class="hcard"><h4>${p.label}</h4><div class="hrow"></div><div class="nodata">Geen prijzen</div><small class="hsplit"></small><div></div><div></div><div></div></div>`;
+      if (!r) return `<div class="hcard"><h4>${p.label}</h4><small class="hrow"></small><div class="hsure"></div><div class="nodata">Geen prijzen</div><small class="hsplit"></small><div></div><div></div><div></div></div>`;
       const split = `${_e(name).toLowerCase()} ${nl(r.share * 100)}% · gas ${nl((1 - r.share) * 100)}%`;
       return `<div class="hcard ${r.advice}">
         <h4>${p.label}</h4>
-        <div class="hrow"><small>tot ${hhmm(new Date(r.end))}${r.short ? " (prijzen tot hier)" : ""}</small><span class="sure s${p.lvl}">${p.sure}</span></div>
+        <small class="hrow">tot ${hhmm(new Date(r.end))}${r.short ? " (prijzen tot hier)" : ""}</small>
+        <div class="hsure"><span class="sure s${p.lvl}">${p.sure}</span></div>
         <div class="hadv"><ha-icon icon="${ICON[r.advice]}"></ha-icon><b>${WORD[r.advice]}</b></div>
         <small class="hsplit">${r.advice === "eq" || r.share === 0 || r.share === 1 ? "" : split}</small>
         ${bar(_e(name), r.hp, "hp")}${bar("Gas", r.gas, "gas")}
@@ -1743,14 +1744,15 @@ small { color:var(--mut); font-size:12px; }
 .hcard { padding:10px 12px; border-radius:14px; border:1px solid var(--line); background:color-mix(in srgb,var(--surface) 55%,transparent); display:flex; flex-direction:column; gap:6px; }
 @supports (grid-template-rows: subgrid) {
   .hgrid { row-gap:0; }
-  .hcard { display:grid; grid-row:span 7; grid-template-rows:subgrid; row-gap:6px; align-content:start; margin-bottom:10px; }
+  .hcard { display:grid; grid-row:span 8; grid-template-rows:subgrid; row-gap:6px; align-content:start; margin-bottom:10px; }
   .hcard > * { align-self:start; }
 }
 .hcard h4 { margin:0; font-size:14px; }
-.hrow { display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:11px; color:var(--mut); }
+.hrow { font-size:11px; color:var(--mut); }
+.hsure { margin-top:-2px; }
 .hsplit { font-size:11px; color:var(--mut); margin-top:-4px; min-height:0; }
 .hsplit:empty { margin-top:-6px; }
-.hrow { flex-wrap:wrap; row-gap:4px; } .hrow small { white-space:nowrap; }
+
 .sure { font-size:10px; font-weight:700; padding:2px 7px; border-radius:8px; text-transform:uppercase; letter-spacing:.3px; white-space:nowrap; }
 .sure.s0 { background:color-mix(in srgb,var(--green) 22%,transparent); color:var(--green); }
 .sure.s1 { background:color-mix(in srgb,var(--teal) 22%,transparent); color:var(--teal); }

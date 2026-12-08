@@ -160,13 +160,13 @@ De kaart leidt uit die naam het laadpunt af (`evcc_wallbox`) en vult zelf in: `c
 `grid_import_today`, `grid_export_today`, `power_cost_today`, `power_balance_today`, `gas_today`, `gas_price`, `gas_stat` (gasmeter met statistiek), `outside_temp`, `water_today` (m³), `water_flow` (L/min), `water_price`, `water_stat` (watermeter met statistiek).
 
 ### Verwarmingsadvies: gas of airco?
-Met `heat_advice: true` staat er in de kop een icoon dat laat zien of verwarmen met gas (cv-ketel) of met de warmtepomp/airco nu goedkoper is. Tik erop voor een popup met de vergelijking voor **nu**, de **komende 2 uur**, de **komende 4 uur** en de **rest van vandaag** ('s avonds laat: vannacht tot 07:00), telkens met hoe zeker dat is. Wisselt het binnen een periode, dan staat er *Wisselen* met de verdeling.
+Met `heat_advice: true` staat er in de kop een icoon dat laat zien of verwarmen met gas (cv-ketel) of met de warmtepomp/airco nu goedkoper is. Tik erop voor een popup met de vergelijking voor **nu**, de **komende 4 uur**, de **komende 12 uur** en de **komende 24 uur** (zolang de prijzen voor morgen nog niet bekend zijn: de **rest van vandaag**), telkens met hoe zeker dat is. Wisselt het binnen een periode, dan staat er *Wisselen* met de verdeling.
 
 Rekenwijze, in ct per kWh warmte:
 - **Gas**: gasprijs ÷ (`gas_kwh_per_m3` × `gas_efficiency`). Heeft de gasprijssensor een attribuut `prices`, dan telt de prijs per uur mee.
 - **Warmtepomp/airco**: stroomprijs ÷ COP. De COP wordt geschat uit de buitentemperatuur: `cop_at_5` + `cop_slope` × (temperatuur − 5), begrensd tussen `cop_min` en `cop_max`. Nu: `outside_temp` (of het weer); later: de uurverwachting van de weerentiteit.
 
-Het label per periode zegt hoe zeker het advies is: *zeker* als het advies gelijk blijft wanneer de COP 10% (nu), 15% (2 uur), 20% (4 uur) of 30% (rest van de dag) hoger of lager uitvalt; bij een kleiner verschil *vrij zeker*, *minder zeker* of *onzeker*.
+Het label per periode zegt hoe zeker het advies is: *zeker* als het advies gelijk blijft wanneer de COP 10% (nu), 15% (4 uur), 20% (12 uur) of 30% (24 uur) hoger of lager uitvalt; bij een kleiner verschil *vrij zeker*, *minder zeker* of *onzeker*.
 
 Nodig: `price` (met `prices`) en `gas_price`; `outside_temp` maakt het nauwkeuriger. Eigen zonnestroom en thuisaccu worden niet meegerekend.
 

@@ -3,7 +3,7 @@
  * Eén bestand, geen dependencies. Laden als resource: /local/flowatt/flowatt-card.js
  * Gebruik:  type: custom:flowatt-card   (alle entiteiten hebben defaults, overschrijfbaar)
  */
-const FW_VERSION = "0.3.2";
+const FW_VERSION = "0.3.3";
 
 const FW_DEFAULTS = {
   sections: ["header", "flow", "car", "solar", "prices", "usage", "water", "gas"],
@@ -1252,13 +1252,15 @@ class FlowattCard extends HTMLElement {
     const a0 = advAt(cur);
     let sw = null;
     for (const p of el) { if (p.from <= now || p.from > now + 4 * 3600000) continue; const a = advAt(p); if (a !== a0 && a !== "eq") { sw = { t: p.from, advice: a }; break; } }
+    // 24 uur als de prijzen zo ver bekend zijn (meestal na 13:00), anders tot middernacht
+    const lastTill = el[el.length - 1].till;
     const P = [
       { k: "now", label: "Nu", m: 0.1, r: win(cur.till) },
-      { k: "h2", label: "Komende 2 uur", m: 0.15, r: win(now + 2 * 3600000) },
-      { k: "h4", label: "Komende 4 uur", m: 0.2, r: win(now + 4 * 3600000) },
-      this._dayStart(1) - now >= 4 * 3600000
-        ? { k: "day", label: "Rest van vandaag", m: 0.3, r: win(this._dayStart(1)) }
-        : { k: "night", label: "Vannacht", m: 0.3, r: win(this._dayStart(1) + 7 * 3600000) },
+      { k: "h4", label: "Komende 4 uur", m: 0.15, r: win(now + 4 * 3600000) },
+      { k: "h12", label: "Komende 12 uur", m: 0.2, r: win(now + 12 * 3600000) },
+      lastTill >= now + 24 * 3600000 - 60000
+        ? { k: "h24", label: "Komende 24 uur", m: 0.3, r: win(now + 24 * 3600000) }
+        : { k: "day", label: "Rest van vandaag", m: 0.3, r: win(this._dayStart(1)) },
     ];
     P.forEach((p) => { p.lvl = p.r ? level(p.r, p.m) : 3; p.sure = SURE[p.lvl]; });
     return { tNow, periods: P, sw, forecast: fc.length > 0 };
@@ -1314,7 +1316,7 @@ class FlowattCard extends HTMLElement {
     }).join("");
     const kwh = parseFloat(c.gas_kwh_per_m3) || 9.77, eff = parseFloat(c.gas_efficiency) || 0.9;
     const c5 = parseFloat(c.cop_at_5) || 3, sl = parseFloat(c.cop_slope); const slope = Number.isFinite(sl) ? sl : 0.08;
-    this._set("#hfoot", `Bedragen in ct per kWh warmte. Gas: gasprijs ÷ (${nl(kwh, 2)} kWh/m³ × ${nl(eff * 100)}% ketelrendement). ${name}: stroomprijs ÷ COP; COP geschat uit de buitentemperatuur (${nl(c5, 1)} bij 5 °C, ${nl(slope, 2)} per graad). Stroomprijzen liggen vast; de onzekerheid zit in de temperatuurverwachting${H.forecast ? "" : " (geen uurverwachting beschikbaar: huidige temperatuur gebruikt)"} en de COP-schatting. Zeker = het advies blijft hetzelfde als de COP 10% (nu) tot 30% (rest van de dag) anders uitvalt. Eigen zonnestroom en thuisaccu zijn niet meegerekend.`);
+    this._set("#hfoot", `Bedragen in ct per kWh warmte. Gas: gasprijs ÷ (${nl(kwh, 2)} kWh/m³ × ${nl(eff * 100)}% ketelrendement). ${name}: stroomprijs ÷ COP; COP geschat uit de buitentemperatuur (${nl(c5, 1)} bij 5 °C, ${nl(slope, 2)} per graad). Stroomprijzen liggen vast; de onzekerheid zit in de temperatuurverwachting${H.forecast ? "" : " (geen uurverwachting beschikbaar: huidige temperatuur gebruikt)"} en de COP-schatting. Zeker = het advies blijft hetzelfde als de COP 10% (nu) tot 30% (24 uur) anders uitvalt. Eigen zonnestroom en thuisaccu zijn niet meegerekend.`);
   }
 
   // ================= popups =================

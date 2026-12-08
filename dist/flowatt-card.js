@@ -3,7 +3,7 @@
  * Eén bestand, geen dependencies. Laden als resource: /local/flowatt/flowatt-card.js
  * Gebruik:  type: custom:flowatt-card   (alle entiteiten hebben defaults, overschrijfbaar)
  */
-const FW_VERSION = "0.2.4";
+const FW_VERSION = "0.3.0";
 
 const FW_DEFAULTS = {
   sections: ["header", "flow", "car", "solar", "prices", "usage", "water", "gas"],
@@ -44,6 +44,12 @@ const FW_DEFAULTS = {
   acc_pv: null, acc_load: null, acc_grid_in: null, acc_grid_out: null,
   acc_batt_in: null, acc_batt_out: null,
   pv_max: 5,
+  // verwarmingsadvies: gas (cv-ketel) of warmtepomp/airco, op basis van stroom- en gasprijs
+  heat_advice: false, heat_pump_name: "Airco",
+  gas_efficiency: 0.9,           // rendement cv-ketel (0-1)
+  gas_kwh_per_m3: 9.77,          // energie-inhoud aardgas (bovenwaarde)
+  cop_at_5: 3, cop_slope: 0.08,  // geschatte COP bij 5 °C buiten, en verandering per graad
+  cop_min: 1.5, cop_max: 5,
   calendars: [], calendar_days: 7, calendar_max: 4, lights: [],
 };
 
@@ -112,6 +118,7 @@ class FlowattCard extends HTMLElement {
     this._applyTheme();
     if (!this._built) this._build();
     if (!this._weatherSub && this._wid()) this._subscribeWeather();
+    if (this._config.heat_advice && !this._hourSub && this._wid()) this._subscribeHourly();
     const now = Date.now();
     if (!this._lastEvents || now - this._lastEvents > 15 * 60 * 1000) {
       this._lastEvents = now;
@@ -139,6 +146,7 @@ class FlowattCard extends HTMLElement {
   disconnectedCallback() {
     clearInterval(this._clock);
     if (this._weatherSub) { this._weatherSub.then((u) => u && u()).catch(() => {}); this._weatherSub = null; }
+    if (this._hourSub) { this._hourSub.then((u) => u && u()).catch(() => {}); this._hourSub = null; }
   }
 
   // ---------- kleurthema ----------
@@ -212,6 +220,16 @@ class FlowattCard extends HTMLElement {
     } catch (e) { this._weatherSub = null; }
   }
 
+  _subscribeHourly() {
+    try {
+      this._hourSub = this._hass.connection.subscribeMessage(
+        (msg) => { this._hourly = msg.forecast || []; this._heatKey = null; },
+        { type: "weather/subscribe_forecast", forecast_type: "hourly", entity_id: this._wid() }
+      );
+      this._hourSub.catch(() => { this._hourSub = null; this._hourly = []; });
+    } catch (e) { this._hourSub = null; }
+  }
+
   async _loadEvents() {
     const cals = this._config.calendars || [];
     if (!cals.length || !this._hass) return;
@@ -274,6 +292,7 @@ class FlowattCard extends HTMLElement {
             </div>
           </div>
           <div class="weather" id="weather"></div>
+          ${c.heat_advice ? `<div class="heat" id="heatchip" data-pop="heat" hidden><ha-icon id="heaticon" icon="mdi:fire"></ha-icon><div><b id="heatwhat">–</b><small id="heatsub"></small></div></div>` : ""}
           <div class="live"><span class="dot"></span>LIVE<div id="clock">--:--:--</div></div>
         </header>`,
       flow: `
@@ -419,6 +438,12 @@ class FlowattCard extends HTMLElement {
               <div class="ulist" id="ulist"></div>
               <div class="foot1 src" id="ufoot"></div>
                 </div>
+            ${c.heat_advice ? `<div class="mpage" id="m-heat">
+              <h2><ha-icon icon="mdi:thermometer"></ha-icon>Verwarmen: gas of ${_e(c.heat_pump_name || "Airco")}?<em id="hsub"></em></h2>
+              <div class="hnow" id="hnow"></div>
+              <div class="hgrid" id="hgrid"></div>
+              <div class="foot1 src" id="hfoot"></div>
+            </div>` : ""}
             <div class="mpage" id="m-acc">
               <h2><ha-icon icon="mdi:home-battery"></ha-icon>${bname}<em id="aems"></em></h2>
               <div class="gauges">
@@ -596,6 +621,7 @@ class FlowattCard extends HTMLElement {
 
     // --- grafieken ---
     if (this._$("#pricechart")) this._renderPrices();
+    if (this._config.heat_advice) this._renderHeat();
     if (this._$("#solarchart")) this._renderSolar();
     if (this._$("#gaschart")) this._renderGas();
     if (this._$("#ulist")) this._renderUse();
@@ -1156,6 +1182,122 @@ class FlowattCard extends HTMLElement {
       .filter(Boolean).join(" \u00b7 ") + (this._devs && this._devs.length ? " \u00b7 bron: Energie-instellingen" : ""));
   }
 
+  // ================= verwarmingsadvies =================
+  // Warmteprijs = wat 1 kWh warmte kost. Gas: gasprijs / (kWh per m3 x ketelrendement).
+  // Warmtepomp/airco: stroomprijs / COP, met COP geschat uit de buitentemperatuur.
+  _heatCalc() {
+    const c = this._config;
+    const num = (v, d) => { const x = parseFloat(v); return Number.isFinite(x) ? x : d; };
+    const list = (id) => (this._st(id)?.attributes?.prices || [])
+      .map((p) => ({ from: new Date(p.from).getTime(), till: new Date(p.till).getTime(), price: parseFloat(p.price) }))
+      .filter((p) => Number.isFinite(p.price) && Number.isFinite(p.from) && Number.isFinite(p.till))
+      .sort((a, b) => a.from - b.from);
+    const now = Date.now();
+    const el = list(c.price).filter((p) => p.till > now);
+    const gasNow = this._num(c.gas_price);
+    if (!el.length || gasNow === null) return null;
+    const gasList = list(c.gas_price);
+    const gasAt = (t) => { const g = gasList.find((p) => p.from <= t && t < p.till); return g ? g.price : gasNow; };
+    const kwh = num(c.gas_kwh_per_m3, 9.77), eff = num(c.gas_efficiency, 0.9);
+    const gasHeat = (t) => gasAt(t) / (kwh * eff);
+    const c5 = num(c.cop_at_5, 3), sl = num(c.cop_slope, 0.08), cmin = num(c.cop_min, 1.5), cmax = num(c.cop_max, 5);
+    const cop = (T) => (T === null ? c5 : Math.min(cmax, Math.max(cmin, c5 + sl * (T - 5))));
+    let tNow = this._num(c.outside_temp);
+    if (tNow === null) { const w = parseFloat(this._st(this._wid())?.attributes?.temperature); tNow = Number.isFinite(w) ? w : null; }
+    const fc = (this._hourly || []).map((f) => ({ t: new Date(f.datetime).getTime(), temp: parseFloat(f.temperature) }))
+      .filter((f) => Number.isFinite(f.t) && Number.isFinite(f.temp));
+    const tempAt = (t) => {
+      if (t - now < 3600000 || !fc.length) return tNow;
+      let best = null;
+      for (const f of fc) if (!best || Math.abs(f.t + 1800000 - t) < Math.abs(best.t + 1800000 - t)) best = f;
+      return Math.abs(best.t + 1800000 - t) <= 3 * 3600000 ? best.temp : tNow;
+    };
+    const MARGIN = 0.003; // 0,3 ct: daaronder "gelijk"
+    const pick = (hp, gas) => (hp < gas - MARGIN ? "hp" : hp > gas + MARGIN ? "gas" : "eq");
+    const win = (end) => {
+      let w = 0, sp = 0, sh = 0, sg = 0, sc = 0, st = 0, wt = 0, cheap = 0, last = now;
+      for (const p of el) {
+        const a = Math.max(p.from, now), b = Math.min(p.till, end), d = b - a;
+        if (d <= 0) continue;
+        const mid = (a + b) / 2, T = tempAt(mid), k = cop(T), h = p.price / k, g = gasHeat(mid);
+        w += d; sp += p.price * d; sh += h * d; sg += g * d; sc += k * d; last = b;
+        if (T !== null) { st += T * d; wt += d; }
+        if (h < g) cheap += d;
+      }
+      if (!w) return null;
+      const hp = sh / w, gas = sg / w, share = cheap / w;
+      // deels het een, deels het ander: dan is wisselen het goedkoopst
+      const advice = share > 0.15 && share < 0.85 ? "mix" : pick(hp, gas);
+      return { price: sp / w, hp, gas, cop: sc / w, temp: wt ? st / wt : null, share, end: last, short: last < end - 60000, advice };
+    };
+    const cur = el.find((p) => p.from <= now && now < p.till) || el[0];
+    // eerstvolgende omslag binnen 4 uur
+    const advAt = (p) => { const m = (Math.max(p.from, now) + p.till) / 2; return pick(p.price / cop(tempAt(m)), gasHeat(m)); };
+    const a0 = advAt(cur);
+    let sw = null;
+    for (const p of el) { if (p.from <= now || p.from > now + 4 * 3600000) continue; const a = advAt(p); if (a !== a0 && a !== "eq") { sw = { t: p.from, advice: a }; break; } }
+    const P = [
+      { k: "now", label: "Nu", sure: "zeker", lvl: 0, r: win(cur.till) },
+      { k: "h2", label: "Komende 2 uur", sure: "vrij zeker", lvl: 1, r: win(now + 2 * 3600000) },
+      { k: "h4", label: "Komende 4 uur", sure: "minder zeker", lvl: 2, r: win(now + 4 * 3600000) },
+      this._dayStart(1) - now >= 4 * 3600000
+        ? { k: "day", label: "Rest van vandaag", sure: "onzeker", lvl: 3, r: win(this._dayStart(1)) }
+        : { k: "night", label: "Vannacht", sure: "onzeker", lvl: 3, r: win(this._dayStart(1) + 7 * 3600000) },
+    ];
+    return { tNow, periods: P, sw, forecast: fc.length > 0 };
+  }
+
+  _renderHeat() {
+    const chip = this._$("#heatchip");
+    const pg = this._$("#hgrid");
+    if (!chip && !pg) return;
+    const c = this._config;
+    const key = `${this._lastQ}|${this._st(c.price)?.last_updated}|${this._st(c.gas_price)?.last_updated}|${this._st(c.outside_temp)?.state}|${this._hourly?.length}|${this._pop}`;
+    if (key === this._heatKey) return;
+    this._heatKey = key;
+    const H = this._heatCalc();
+    if (chip) chip.hidden = !H || !H.periods[0].r;
+    if (!H || !H.periods[0].r) return;
+    const name = c.heat_pump_name || "Airco";
+    const _e = (t) => String(t ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+    const ICON = { hp: "mdi:heat-pump-outline", gas: "mdi:fire", eq: "mdi:scale-balance", mix: "mdi:swap-horizontal" };
+    const WORD = { hp: name, gas: "Gas", eq: "Gelijk", mix: "Wisselen" };
+    const ct = (v) => nl(v * 100, 1);
+    const n = H.periods[0].r;
+    const diff = Math.abs(n.gas - n.hp);
+    if (chip) {
+      chip.className = `heat ${n.advice}`;
+      this._$("#heaticon").setAttribute("icon", ICON[n.advice]);
+    }
+    this._set("#heatwhat", n.advice === "eq" ? "Gas ≈ " + name : `${WORD[n.advice]} goedkoper`);
+    this._set("#heatsub", H.sw ? `vanaf ${hhmm(new Date(H.sw.t))} ${WORD[H.sw.advice].toLowerCase()}` : n.advice === "eq" ? "nu" : `${ct(diff)} ct/kWh warmte`);
+    if (!pg || this._pop !== "heat") return;
+    this._set("#hsub", H.tNow === null ? "" : ` · buiten ${nl(H.tNow, 1)} °C`);
+    this._$("#hnow").className = `hnow ${n.advice}`;
+    this._$("#hnow").innerHTML = `<ha-icon icon="${ICON[n.advice]}"></ha-icon>
+      <div><b>${n.advice === "eq" ? `Nu maakt het weinig uit` : n.advice === "hp" ? `Nu is de ${_e(name).toLowerCase()} goedkoper` : `Nu is gas goedkoper`}</b>
+      <span>${_e(name)} ${ct(n.hp)} ct · gas ${ct(n.gas)} ct per kWh warmte${n.advice === "eq" ? "" : ` · scheelt ${ct(diff)} ct`}</span>
+      ${H.sw ? `<span>Vanaf ${hhmm(new Date(H.sw.t))} is ${H.sw.advice === "gas" ? "gas" : "de " + _e(name).toLowerCase()} goedkoper</span>` : ""}</div>`;
+    const max = Math.max(...H.periods.filter((p) => p.r).map((p) => Math.max(p.r.hp, p.r.gas))) * 1.08;
+    const bar = (lbl, v, cls) => `<div class="hbar"><span>${lbl}</span><i><em class="${cls}" style="width:${Math.max(3, (v / max) * 100).toFixed(1)}%"></em></i><b>${ct(v)}</b></div>`;
+    pg.innerHTML = H.periods.map((p) => {
+      const r = p.r;
+      if (!r) return `<div class="hcard"><h4>${p.label}</h4><div class="nodata">Geen prijzen</div></div>`;
+      const split = `${_e(name).toLowerCase()} ${nl(r.share * 100)}% · gas ${nl((1 - r.share) * 100)}%`;
+      return `<div class="hcard ${r.advice}">
+        <h4>${p.label}</h4>
+        <div class="hrow"><small>tot ${hhmm(new Date(r.end))}${r.short ? " (prijzen tot hier)" : ""}</small><span class="sure s${p.lvl}">${p.sure}</span></div>
+        <div class="hadv"><ha-icon icon="${ICON[r.advice]}"></ha-icon><b>${WORD[r.advice]}</b></div>
+        ${r.advice === "eq" || r.share === 0 || r.share === 1 ? "" : `<small class="hsplit">${split}</small>`}
+        ${bar(_e(name), r.hp, "hp")}${bar("Gas", r.gas, "gas")}
+        <div class="hmeta"><span>stroom ${ct(r.price)} ct</span><span>COP ≈ ${nl(r.cop, 1)}</span>${r.temp === null ? "" : `<span>${p.k === "now" ? "" : "gem. "}${nl(r.temp, 1)} °C</span>`}</div>
+      </div>`;
+    }).join("");
+    const kwh = parseFloat(c.gas_kwh_per_m3) || 9.77, eff = parseFloat(c.gas_efficiency) || 0.9;
+    const c5 = parseFloat(c.cop_at_5) || 3, sl = parseFloat(c.cop_slope); const slope = Number.isFinite(sl) ? sl : 0.08;
+    this._set("#hfoot", `Bedragen in ct per kWh warmte. Gas: gasprijs ÷ (${nl(kwh, 2)} kWh/m³ × ${nl(eff * 100)}% ketelrendement). ${name}: stroomprijs ÷ COP; COP geschat uit de buitentemperatuur (${nl(c5, 1)} bij 5 °C, ${nl(slope, 2)} per graad). Stroomprijzen liggen vast; de onzekerheid zit in de temperatuurverwachting${H.forecast ? "" : " (geen uurverwachting beschikbaar: huidige temperatuur gebruikt)"} en de COP-schatting. Eigen zonnestroom en thuisaccu zijn niet meegerekend.`);
+  }
+
   // ================= popups =================
   _openPop(kind) {
     this._pop = kind;
@@ -1165,6 +1307,7 @@ class FlowattCard extends HTMLElement {
     m.querySelectorAll(".mpage").forEach((p) => { p.hidden = p.id !== `m-${kind}`; });
     if (kind === "acc") { this._accT = 0; this._skKey = null; this._a24Key = null; this._loadAcc24(); }
     this._useT = 0;
+    this._heatKey = null;
     this._update();
   }
 
@@ -1574,6 +1717,36 @@ small { color:var(--mut); font-size:12px; }
 .wd { display:flex; flex-direction:column; align-items:center; gap:1px; min-width:58px; }
 .wd ha-icon { color:var(--yellow); --mdc-icon-size:24px; }
 .wd b { font-size:13px; }
+.heat { display:flex; align-items:center; gap:8px; margin-left:14px; padding:6px 12px; border-radius:14px; cursor:pointer;
+  border:1px solid var(--line); background:color-mix(in srgb,var(--surface) 70%,transparent); }
+.heat[hidden] { display:none; }
+.heat ha-icon { --mdc-icon-size:26px; color:var(--mut); }
+.heat.gas ha-icon { color:var(--orange); } .heat.hp ha-icon { color:var(--cyan); }
+.heat div { display:flex; flex-direction:column; line-height:1.15; }
+.heat b { font-size:14px; white-space:nowrap; } .heat small { font-size:11px; color:var(--mut); white-space:nowrap; }
+.hnow { display:flex; align-items:center; gap:14px; padding:12px 16px; border-radius:16px; border:1px solid var(--line);
+  background:color-mix(in srgb,var(--surface) 70%,transparent); }
+.hnow ha-icon { --mdc-icon-size:42px; color:var(--mut); }
+.hnow.gas ha-icon { color:var(--orange); } .hnow.hp ha-icon { color:var(--cyan); }
+.hnow div { display:flex; flex-direction:column; gap:3px; } .hnow b { font-size:18px; } .hnow span { font-size:13px; color:var(--mut); }
+.hgrid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-top:12px; }
+.hcard { padding:10px 12px; border-radius:14px; border:1px solid var(--line); background:color-mix(in srgb,var(--surface) 55%,transparent); display:flex; flex-direction:column; gap:6px; }
+.hcard h4 { margin:0; font-size:14px; }
+.hrow { display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:11px; color:var(--mut); }
+.hsplit { font-size:11px; color:var(--mut); margin-top:-4px; }
+.sure { font-size:10px; font-weight:700; padding:2px 7px; border-radius:8px; text-transform:uppercase; letter-spacing:.3px; white-space:nowrap; }
+.sure.s0 { background:color-mix(in srgb,var(--green) 22%,transparent); color:var(--green); }
+.sure.s1 { background:color-mix(in srgb,var(--teal) 22%,transparent); color:var(--teal); }
+.sure.s2 { background:color-mix(in srgb,var(--orange) 22%,transparent); color:var(--orange); }
+.sure.s3 { background:color-mix(in srgb,var(--red) 20%,transparent); color:var(--red); }
+.hadv { display:flex; align-items:center; gap:6px; } .hadv ha-icon { --mdc-icon-size:22px; color:var(--mut); }
+.hcard.gas .hadv ha-icon { color:var(--orange); } .hcard.hp .hadv ha-icon { color:var(--cyan); } .hcard.mix .hadv ha-icon { color:var(--yellow); }
+.hadv b { font-size:16px; }
+.hbar { display:grid; grid-template-columns:52px 1fr 34px; align-items:center; gap:6px; font-size:12px; }
+.hbar span { color:var(--mut); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .hbar b { text-align:right; }
+.hbar i { height:8px; border-radius:4px; background:color-mix(in srgb,var(--shade) 30%,transparent); overflow:hidden; display:block; }
+.hbar em { display:block; height:100%; border-radius:4px; } .hbar em.hp { background:var(--cyan); } .hbar em.gas { background:var(--orange); }
+.hmeta { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:11px; color:var(--mut); }
 .live { text-align:right; color:var(--green); font-weight:800; font-size:15px; }
 .live #clock { color:var(--txt); font-weight:600; font-size:13px; font-variant-numeric:tabular-nums; }
 .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--green); margin-right:6px; box-shadow:0 0 8px var(--green); animation:pulse 2s infinite; }
@@ -1825,6 +1998,8 @@ rect.sel { opacity:1 !important; stroke:var(--strong); stroke-width:2; vector-ef
   .head { flex-wrap:wrap; }
   .weather { order:3; width:100%; margin:0; justify-content:space-between; gap:6px; }
   .live { margin-left:auto; }
+  .heat { order:4; width:100%; margin:4px 0 0; justify-content:center; box-sizing:border-box; }
+  .hgrid { grid-template-columns:repeat(2,1fr); }
   .title { font-size:22px; }
   .grid2 { grid-template-columns:1fr 1fr; }
   .flowbox { height:280px; }
@@ -1857,10 +2032,18 @@ const FW_CAR_FIELDS = [
   ["car_color", "Kleur", "bv. blue"],
   ["car_image", "Foto", "leeg = automatisch, of /local/auto.png, of none"],
 ];
+const FW_HEAT_FIELDS = [
+  ["heat_pump_name", "Naam", "Airco"],
+  ["cop_at_5", "COP bij 5 °C", "3"],
+  ["cop_slope", "COP per graad", "0.08"],
+  ["gas_efficiency", "Rendement ketel", "0.9"],
+];
+const FW_NUM_FIELDS = ["cop_at_5", "cop_slope", "gas_efficiency", "gas_kwh_per_m3", "cop_min", "cop_max"];
 // entiteitkiezers in de editor: per blok [optie, label, domeinen]
 const FW_S = ["sensor"];
 const FW_ENTITY_GROUPS = [
   ["header", "Kop", [["weather", "Weer (leeg = automatisch)", ["weather"]]]],
+  ["header", "Verwarmingsadvies", [["price", "Stroomprijs (met attribuut prices)", FW_S], ["gas_price", "Gasprijs", FW_S], ["outside_temp", "Buitentemperatuur", FW_S]]],
   ["flow", "Energiestromen", [
     ["pv_power", "Zonnevermogen (kW)", FW_S], ["grid_power", "Netvermogen (kW, + = afname)", FW_S],
     ["battery_power", "Accuvermogen (kW, + = laden)", FW_S], ["battery_soc", "Laadstand accu (%)", FW_S],
@@ -2003,6 +2186,10 @@ class FWEditor extends HTMLElement {
         ${FW_CAR_FIELDS.map(([k, l, ph]) => `<div class="f"><span>${l}</span>${k === "car_vehicle" ? `<span class="pick" data-pick="${k}"></span>` : `<input data-f="${k}" placeholder="${ph}" value="${fwEsc(this._c?.[k] ?? "")}">`}</div>`).join("")}
       </div>
       <p><small><b>Koppeling met evcc:</b> kies het evcc-voertuig (<code>select.evcc_…_vehicle_name</code>). De kaart neemt dan merk, model, accu, actieradius, laadvermogen, aangesloten/laden, laadplan, sessie en laadmodus zelf over van dat laadpunt. Nodig: een draaiende <a href="https://evcc.io" target="_blank" rel="noopener">evcc</a> en de <a href="${FW_EVCC_LINK}" target="_blank" rel="noopener">evcc-integratie (HACS: marq24/ha-evcc)</a>. Wat je zelf in YAML invult gaat altijd voor. Zonder eigen foto of image-entiteit zoekt de kaart een foto op merk, model en kleur (imagin.studio). <code>none</code> = geen foto.</small></p>
+      <h4>Verwarmingsadvies</h4>
+      <div class="row"><label><input type="checkbox" data-bool="heat_advice" ${this._c?.heat_advice ? "checked" : ""}> Icoon in de kop: gas of ${fwEsc(this._c?.heat_pump_name || "airco")} goedkoper?</label></div>
+      ${this._c?.heat_advice ? `<div class="car">${FW_HEAT_FIELDS.map(([k, l, ph]) => `<div class="f"><span>${l}</span><input data-f="${k}" placeholder="${ph}" value="${fwEsc(this._c?.[k] ?? "")}"></div>`).join("")}</div>
+      <p><small>Nodig: stroomprijs (met <code>prices</code>) en gasprijs; buitentemperatuur maakt het nauwkeuriger. COP = hoeveel kWh warmte de warmtepomp per kWh stroom levert; staat in de specificaties van je toestel.</small></p>` : ""}
       <h4>Entiteiten</h4>
       <p>Per blok dat aan staat. Typ in een veld om te zoeken op naam of entiteit-id; leegmaken = niet gebruiken.</p>
       ${FW_ENTITY_GROUPS.map(([sec, title, fields, note], gi) => {
@@ -2015,7 +2202,11 @@ class FWEditor extends HTMLElement {
       }).join("")}
       <p><small>Lijsten (<code>consumers</code>, <code>lights</code>, <code>calendars</code>) en kleuren (<code>colors</code>) pas je aan in de code-editor (YAML).</small></p>
     </div>`;
-    this.querySelectorAll("input[data-f]").forEach((el) => el.addEventListener("change", () => this._patch({ [el.dataset.f]: el.value.trim() })));
+    this.querySelectorAll("input[data-f]").forEach((el) => el.addEventListener("change", () => {
+      const v = el.value.trim().replace(",", "."), k = el.dataset.f;
+      this._patch({ [k]: FW_NUM_FIELDS.includes(k) && v !== "" && Number.isFinite(+v) ? +v : el.value.trim() });
+    }));
+    this.querySelectorAll("input[data-bool]").forEach((el) => el.addEventListener("change", () => this._patch({ [el.dataset.bool]: el.checked || "" })));
     this.querySelectorAll("[data-pick]").forEach((slot) => this._picker(slot, slot.dataset.pick, ["select"],
       (st) => st.entity_id.endsWith("_vehicle_name"), "select.evcc_wallbox_vehicle_name", "evcc-voertuig"));
     this.querySelectorAll("[data-ent]").forEach((slot) => {

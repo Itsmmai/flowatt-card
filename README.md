@@ -159,6 +159,24 @@ De kaart leidt uit die naam het laadpunt af (`evcc_wallbox`) en vult zelf in: `c
 ### Vandaag, gas en water
 `grid_import_today`, `grid_export_today`, `power_cost_today`, `power_balance_today`, `gas_today`, `gas_price`, `gas_stat` (gasmeter met statistiek), `outside_temp`, `water_today` (m³), `water_flow` (L/min), `water_price`, `water_stat` (watermeter met statistiek).
 
+### Verwarmingsadvies: gas of airco?
+Met `heat_advice: true` staat er in de kop een icoon dat laat zien of verwarmen met gas (cv-ketel) of met de warmtepomp/airco nu goedkoper is. Tik erop voor een popup met de vergelijking voor **nu**, de **komende 2 uur**, de **komende 4 uur** en de **rest van vandaag** ('s avonds laat: vannacht tot 07:00), telkens met hoe zeker dat is. Wisselt het binnen een periode, dan staat er *Wisselen* met de verdeling.
+
+Rekenwijze, in ct per kWh warmte:
+- **Gas**: gasprijs ÷ (`gas_kwh_per_m3` × `gas_efficiency`). Heeft de gasprijssensor een attribuut `prices`, dan telt de prijs per uur mee.
+- **Warmtepomp/airco**: stroomprijs ÷ COP. De COP wordt geschat uit de buitentemperatuur: `cop_at_5` + `cop_slope` × (temperatuur − 5), begrensd tussen `cop_min` en `cop_max`. Nu: `outside_temp` (of het weer); later: de uurverwachting van de weerentiteit.
+
+Nodig: `price` (met `prices`) en `gas_price`; `outside_temp` maakt het nauwkeuriger. Eigen zonnestroom en thuisaccu worden niet meegerekend.
+
+| Optie | Betekenis |
+|---|---|
+| `heat_advice` | Icoon en popup aan (`false`) |
+| `heat_pump_name` | Naam van de warmtepomp/airco (`Airco`) |
+| `cop_at_5`, `cop_slope` | Geschatte COP bij 5 °C (`3`) en verandering per graad (`0.08`) |
+| `cop_min`, `cop_max` | Grenzen van de COP (`1.5`, `5`) |
+| `gas_efficiency` | Rendement van de cv-ketel (`0.9`) |
+| `gas_kwh_per_m3` | Energie-inhoud aardgas in kWh/m³ (`9.77`) |
+
 ### Accu-popup
 `soh`, `cell_temp`, `pcs_temp`, `grid_status`, `running_state`, `load_today`, `batt_in_today`, `batt_out_today`, en voor de energiestatistieken de cumulatieve tellers `acc_pv`, `acc_load`, `acc_grid_in`, `acc_grid_out`, `acc_batt_in`, `acc_batt_out`. Schaal van de meters: `pv_max` (kW).
 

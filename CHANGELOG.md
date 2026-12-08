@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 (alpha)
+- **Verwarmingsadvies** (`heat_advice: true`): icoon in de kop dat laat zien of verwarmen met gas of met de warmtepomp/airco nu goedkoper is, met het verschil per kWh warmte en wanneer dat omslaat. Tik erop voor een popup met nu, komende 2 uur, komende 4 uur en rest van vandaag (of vannacht), met hoe zeker elke periode is en *Wisselen* als het binnen een periode omslaat.
+  - Gas: gasprijs (per uur als de sensor `prices` heeft) ÷ (kWh/m³ × ketelrendement). Warmtepomp: stroomprijs per kwartier ÷ COP, geschat uit buitentemperatuur nu en de uurverwachting van het weer.
+  - Instelbaar: `heat_pump_name`, `cop_at_5`, `cop_slope`, `cop_min`, `cop_max`, `gas_efficiency`, `gas_kwh_per_m3`; aan/uit en de belangrijkste waarden ook in de visuele editor.
+
 ## 0.2.4 (alpha)
 - Nieuwe blueprint **Hoog stroomverbruik** (`blueprints/automation/flowatt/stroomverbruik.yaml`): melding als het vermogen (netafname of huisverbruik, W of kW) langer dan een ingestelde tijd boven een drempel blijft. Voorbij pas als het een instelbaar aantal minuten onder de drempel blijft. Met herinnering, bericht als het voorbij is, stilteperiode, pauze-entiteiten, extra acties, Alert Redux en statustekst, en opnieuw controleren na stilteperiode, herstart, herladen of einde pauze.
   - Een melding die openstond toen de automatisering werd herladen of HA herstartte, wordt alsnog afgerond (alert beëindigd, statustekst terug) als het verbruik normaal is. Geen melding als tijdens het wachten een pauze begint, geen herinneringen tijdens een pauze, en korte dips onder de drempel schuiven de herinnering niet meer op.

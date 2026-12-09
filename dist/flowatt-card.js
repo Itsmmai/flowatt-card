@@ -3,7 +3,7 @@
  * Eén bestand, geen dependencies. Laden als resource: /local/flowatt/flowatt-card.js
  * Gebruik:  type: custom:flowatt-card   (alle entiteiten hebben defaults, overschrijfbaar)
  */
-const FW_VERSION = "0.3.3";
+const FW_VERSION = "0.4.0";
 
 const FW_DEFAULTS = {
   sections: ["header", "flow", "car", "solar", "prices", "usage", "water", "gas"],

@@ -100,6 +100,14 @@ for (const [eur, want, allSure] of [[0.30, "hp", true], [0.90, "gas", true], [0.
     console.log(`ok   verwarmingsadvies ${eur} → ${want}`);
   } catch (e) { fail++; console.log(`FOUT verwarmingsadvies ${eur}: ${e.message}`); }
 }
+// hele klok vastzetten (Date.now én new Date() zonder argumenten), daarna herstellen
+const RealDate = Date;
+const freezeClock = (h, m) => {
+  const d = new RealDate(); d.setHours(h, m, 0, 0); const fixed = d.getTime();
+  globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [fixed])); } static now() { return fixed; } };
+  return () => { globalThis.Date = RealDate; };
+};
+
 // dagtotalen uit de Energie-statistieken (zoals de Energie-tab), nieuw en oud netbron-formaat
 for (const [naam, grid] of [
   ["nieuw formaat", { type: "grid", stat_energy_from: "sensor.imp", stat_energy_to: "sensor.exp", entity_energy_price: "sensor.p" }],
@@ -113,8 +121,7 @@ for (const [naam, grid] of [
   const h = { ...hass, callWS: async (m) => m.type === "energy/get_prefs" ? prefs : m.type === "energy/info" ? info
     : m.type === "recorder/statistic_during_period" ? { change: stats[m.statistic_id] } : {} };
   // klok vast op 14:30 vandaag: tussen 00:00 en 01:00 is er nog geen heel uur en zijn de totalen terecht 0
-  const realNow = Date.now, d = new Date(); d.setHours(14, 30, 0, 0); const fixed = d.getTime();
-  Date.now = () => fixed;
+  const restore = freezeClock(14, 30);
   const el = document.createElement("flowatt-card"); document.body.appendChild(el);
   try { el.setConfig({ sections: ["usage", "water", "gas"], power_balance_today: "sensor.oud", gas_today: "sensor.oud" }); el.hass = h; await wait(100); el.hass = { ...h }; await wait(100);
     const t = (id) => el.shadowRoot.querySelector(id)?.textContent;
@@ -124,11 +131,10 @@ for (const [naam, grid] of [
     if (t("#ugas") !== "1,52 m³") throw new Error(`gas m3 ${t("#ugas")}`);
     console.log(`ok   dagtotalen uit statistieken (${naam})`);
   } catch (e) { fail++; console.log(`FOUT dagtotalen ${naam}: ${e.message}`); }
-  finally { Date.now = realNow; }
+  finally { restore(); }
 }
 { // tussen 00:00 en 01:00: nog geen heel uur, dus 0 zonder statistieken op te vragen
-  const realNow = Date.now, d = new Date(); d.setHours(0, 20, 0, 0); const fixed = d.getTime();
-  Date.now = () => fixed;
+  const restore = freezeClock(0, 20);
   let asked = 0;
   const prefs = { energy_sources: [{ type: "grid", stat_energy_from: "sensor.imp", stat_cost: "sensor.imp_cost" }] };
   const h = { ...hass, callWS: async (m) => m.type === "energy/get_prefs" ? prefs : m.type === "recorder/statistic_during_period" ? (asked++, { change: 9 }) : {} };
@@ -139,7 +145,7 @@ for (const [naam, grid] of [
     if (t("#ucost") !== "€ 0,00") throw new Error(`saldo ${t("#ucost")}`);
     console.log("ok   dagtotalen vóór 01:00");
   } catch (e) { fail++; console.log(`FOUT dagtotalen vóór 01:00: ${e.message}`); }
-  finally { Date.now = realNow; }
+  finally { restore(); }
 }
 { // met today_from_sensors: de losse sensoren
   const h = { ...hass, states: { ...states, "sensor.saldo": { state: "3.21", attributes: {} } } };

@@ -379,7 +379,7 @@ class FlowattCard extends HTMLElement {
         </section>`,
       usage: `
         <section class="panel usage">
-          <h2><ha-icon icon="mdi:flash"></ha-icon>${showGas ? "Stroom &amp; gas" : "Stroom"}<em>Vandaag</em></h2>
+          <h2><ha-icon icon="mdi:flash"></ha-icon>${showGas ? "Stroom &amp; gas" : "Stroom"}<em id="uasof">Vandaag</em></h2>
           <div class="grid2${showGas ? "" : " two"}">
             <div class="ut" data-more="grid_import_today"><small><ha-icon icon="mdi:flash"></ha-icon>Stroomverbruik netto</small><b id="unet" class="green">–</b><small id="unetsub" class="sub"></small></div>
             <div class="ut" data-more="power_balance_today"><small><ha-icon icon="mdi:currency-eur"></ha-icon>Stroomsaldo</small><b id="ucost" class="cyan">–</b><small id="ucostsub" class="sub"></small></div>
@@ -607,9 +607,11 @@ class FlowattCard extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
 
     // --- verbruik ---
-    if (!c.today_from_sensors && (!this._todayTry || Date.now() - this._todayTry > 300000)) this._loadToday();
+    if (!c.today_from_sensors && (!this._todayTry || Date.now() - this._todayTry > 300000
+      || (this._todayHour && Math.floor(Date.now() / 3600000) * 3600000 !== this._todayHour && Date.now() - this._todayTry > 60000))) this._loadToday();
     const T = this._todayVals();
     const imp = T.imp, exp = T.exp;
+    this._set("#uasof", T.from ? `Vandaag tot ${hhmm(new Date(this._todayHour))}` : "Vandaag");
     this._set("#unet", imp === null ? "–" : `${nl(imp - (exp || 0), 2)} kWh`);
     this._set("#unetsub", imp === null ? "" : `↓ ${nl(imp, 1)} afname · ↑ ${nl(exp || 0, 1)} terug`);
     if (T.impCost !== null) {
@@ -1153,10 +1155,13 @@ class FlowattCard extends HTMLElement {
       }
       const S = this._todaySrc, ids = [...new Set(Object.values(S).flat())];
       if (!ids.length) { this._today = null; return; }
-      const res = await Promise.all(ids.map((id) => this._hass.callWS({
-        type: "recorder/statistic_during_period", statistic_id: id, calendar: { period: "day" },
+      // net als de Energie-tab: alleen volle uren, van 00:00 tot het begin van dit uur
+      const day0 = this._dayStart(0), hour0 = Math.floor(Date.now() / 3600000) * 3600000;
+      const res = hour0 <= day0 ? ids.map((id) => [id, 0]) : await Promise.all(ids.map((id) => this._hass.callWS({
+        type: "recorder/statistic_during_period", statistic_id: id,
+        fixed_period: { start_time: new Date(day0).toISOString(), end_time: new Date(hour0).toISOString() },
         types: ["change"], units: { energy: "kWh", volume: "m³" },
-      }).then((r) => [id, r?.change], () => [id, undefined])));
+      }).then((r) => [id, r?.change ?? 0], () => [id, undefined])));
       const val = Object.fromEntries(res);
       // een totaal telt alleen als alle bronnen ervan een waarde gaven
       const sum = (k) => {
@@ -1165,7 +1170,8 @@ class FlowattCard extends HTMLElement {
         return v.every((x) => typeof x === "number" && Number.isFinite(x)) ? v.reduce((a, b) => a + b, 0) : null;
       };
       this._today = Object.fromEntries(Object.keys(S).map((k) => [k, sum(k)]));
-      this._todayDay = this._dayStart(0);
+      this._todayDay = day0;
+      this._todayHour = hour0;
       this._gasKey = null; this._waterKey = null;
       this._update();
     } catch (e) { this._today = null; } finally { this._todayBusy = false; }
@@ -1177,6 +1183,7 @@ class FlowattCard extends HTMLElement {
     const T = !c.today_from_sensors && this._todayDay === this._dayStart(0) ? this._today || {} : {};
     const pick = (k, id) => (typeof T[k] === "number" ? T[k] : id === undefined ? null : this._num(id));
     return {
+      from: Object.keys(T).length > 0,
       imp: pick("imp", c.grid_import_today), exp: pick("exp", c.grid_export_today),
       impCost: pick("impCost"), expComp: pick("expComp"),
       gas: pick("gas", c.gas_today), gasCost: pick("gasCost"),

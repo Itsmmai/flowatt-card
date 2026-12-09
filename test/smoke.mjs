@@ -112,6 +112,9 @@ for (const [naam, grid] of [
   const info = { cost_sensors: { "sensor.imp": "sensor.imp_cost", "sensor.exp": "sensor.exp_compensation", "sensor.gas": "sensor.gas_cost", "sensor.water": "sensor.water_cost" } };
   const h = { ...hass, callWS: async (m) => m.type === "energy/get_prefs" ? prefs : m.type === "energy/info" ? info
     : m.type === "recorder/statistic_during_period" ? { change: stats[m.statistic_id] } : {} };
+  // klok vast op 14:30 vandaag: tussen 00:00 en 01:00 is er nog geen heel uur en zijn de totalen terecht 0
+  const realNow = Date.now, d = new Date(); d.setHours(14, 30, 0, 0); const fixed = d.getTime();
+  Date.now = () => fixed;
   const el = document.createElement("flowatt-card"); document.body.appendChild(el);
   try { el.setConfig({ sections: ["usage", "water", "gas"], power_balance_today: "sensor.oud", gas_today: "sensor.oud" }); el.hass = h; await wait(100); el.hass = { ...h }; await wait(100);
     const t = (id) => el.shadowRoot.querySelector(id)?.textContent;
@@ -121,6 +124,22 @@ for (const [naam, grid] of [
     if (t("#ugas") !== "1,52 m³") throw new Error(`gas m3 ${t("#ugas")}`);
     console.log(`ok   dagtotalen uit statistieken (${naam})`);
   } catch (e) { fail++; console.log(`FOUT dagtotalen ${naam}: ${e.message}`); }
+  finally { Date.now = realNow; }
+}
+{ // tussen 00:00 en 01:00: nog geen heel uur, dus 0 zonder statistieken op te vragen
+  const realNow = Date.now, d = new Date(); d.setHours(0, 20, 0, 0); const fixed = d.getTime();
+  Date.now = () => fixed;
+  let asked = 0;
+  const prefs = { energy_sources: [{ type: "grid", stat_energy_from: "sensor.imp", stat_cost: "sensor.imp_cost" }] };
+  const h = { ...hass, callWS: async (m) => m.type === "energy/get_prefs" ? prefs : m.type === "recorder/statistic_during_period" ? (asked++, { change: 9 }) : {} };
+  const el = document.createElement("flowatt-card"); document.body.appendChild(el);
+  try { el.setConfig({ sections: ["usage"] }); el.hass = h; await wait(100); el.hass = { ...h }; await wait(100);
+    const t = (id) => el.shadowRoot.querySelector(id)?.textContent;
+    if (asked) throw new Error("statistieken opgevraagd voor het eerste hele uur");
+    if (t("#ucost") !== "€ 0,00") throw new Error(`saldo ${t("#ucost")}`);
+    console.log("ok   dagtotalen vóór 01:00");
+  } catch (e) { fail++; console.log(`FOUT dagtotalen vóór 01:00: ${e.message}`); }
+  finally { Date.now = realNow; }
 }
 { // met today_from_sensors: de losse sensoren
   const h = { ...hass, states: { ...states, "sensor.saldo": { state: "3.21", attributes: {} } } };

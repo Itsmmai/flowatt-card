@@ -100,6 +100,34 @@ for (const [eur, want, allSure] of [[0.30, "hp", true], [0.90, "gas", true], [0.
     console.log(`ok   verwarmingsadvies ${eur} → ${want}`);
   } catch (e) { fail++; console.log(`FOUT verwarmingsadvies ${eur}: ${e.message}`); }
 }
+// dagtotalen uit de Energie-statistieken (zoals de Energie-tab), nieuw en oud netbron-formaat
+for (const [naam, grid] of [
+  ["nieuw formaat", { type: "grid", stat_energy_from: "sensor.imp", stat_energy_to: "sensor.exp", entity_energy_price: "sensor.p" }],
+  ["oud formaat", { type: "grid", flow_from: [{ stat_energy_from: "sensor.imp", stat_cost: "sensor.imp_cost" }], flow_to: [{ stat_energy_to: "sensor.exp", stat_compensation: "sensor.exp_compensation" }] }],
+]) {
+  const stats = { "sensor.imp": 15.178, "sensor.exp": 0.865, "sensor.imp_cost": 4.9617, "sensor.exp_compensation": 0.2198, "sensor.gas": 1.5188, "sensor.gas_cost": 2.6577, "sensor.water": 0.169, "sensor.water_cost": 0.3476 };
+  const prefs = { energy_sources: [grid,
+    { type: "gas", stat_energy_from: "sensor.gas", entity_energy_price: "sensor.gp" },
+    { type: "water", stat_energy_from: "sensor.water", entity_energy_price: "sensor.wp" }] };
+  const info = { cost_sensors: { "sensor.imp": "sensor.imp_cost", "sensor.exp": "sensor.exp_compensation", "sensor.gas": "sensor.gas_cost", "sensor.water": "sensor.water_cost" } };
+  const h = { ...hass, callWS: async (m) => m.type === "energy/get_prefs" ? prefs : m.type === "energy/info" ? info
+    : m.type === "recorder/statistic_during_period" ? { change: stats[m.statistic_id] } : {} };
+  const el = document.createElement("flowatt-card"); document.body.appendChild(el);
+  try { el.setConfig({ sections: ["usage", "water", "gas"], power_balance_today: "sensor.oud", gas_today: "sensor.oud" }); el.hass = h; await wait(100); el.hass = { ...h }; await wait(100);
+    const t = (id) => el.shadowRoot.querySelector(id)?.textContent;
+    if (t("#ucost") !== "€ 4,74") throw new Error(`saldo ${t("#ucost")}`);
+    if (t("#unet") !== "14,31 kWh") throw new Error(`netto ${t("#unet")}`);
+    if (t("#ugascost") !== "€ 2,66" || t("#ugaslbl") !== "Gaskosten") throw new Error(`gas ${t("#ugaslbl")} ${t("#ugascost")}`);
+    if (t("#ugas") !== "1,52 m³") throw new Error(`gas m3 ${t("#ugas")}`);
+    console.log(`ok   dagtotalen uit statistieken (${naam})`);
+  } catch (e) { fail++; console.log(`FOUT dagtotalen ${naam}: ${e.message}`); }
+}
+{ // met today_from_sensors: de losse sensoren
+  const h = { ...hass, states: { ...states, "sensor.saldo": { state: "3.21", attributes: {} } } };
+  const el = document.createElement("flowatt-card"); document.body.appendChild(el);
+  try { el.setConfig({ sections: ["usage"], today_from_sensors: true, power_balance_today: "sensor.saldo" }); el.hass = h; await wait(60);
+    if (el.shadowRoot.querySelector("#ucost").textContent !== "€ 3,21") throw new Error(el.shadowRoot.querySelector("#ucost").textContent);
+    console.log("ok   dagtotalen uit losse sensoren"); } catch (e) { fail++; console.log(`FOUT dagtotalen sensoren: ${e.message}`); } }
 // prijsbron zonder 'till' (alleen starttijden)
 { const t0 = Date.now() - 60000, slots = [...Array(8)].map((_, i) => ({ start: new Date(t0 + i * 3600000).toISOString(), value: 0.25 }));
   const h = { ...hass, states: { ...states, "sensor.ep2": { state: "0.25", attributes: { prices: slots } }, "sensor.gp": { state: "1.7", attributes: {} } } };

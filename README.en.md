@@ -156,6 +156,10 @@ From that name the card derives the loadpoint (`evcc_wallbox`) and fills in by i
 | `irradiance` | Irradiance (W/m²) |
 
 ### Today, gas and water
+**Today's usage and costs come automatically from your Energy settings**, with the same statistics and calculation as Home Assistant's Energy tab: grid import, export, cost and compensation, gas and water, from 00:00 up to the last full hour (like the Energy tab). The header shows up to what time. Costs come from the cost sensors HA creates for the Energy tab. Nothing to configure.
+
+The sensors below are only a fallback (when something is not in your Energy settings), or set `today_from_sensors: true` to always use them.
+
 `grid_import_today`, `grid_export_today`, `power_cost_today`, `power_balance_today`, `gas_today`, `gas_price`, `gas_stat` (gas meter with statistics), `outside_temp`, `water_today` (m³), `water_flow` (L/min), `water_price`, `water_stat` (water meter with statistics).
 
 ### Heating advice: gas or heat pump?

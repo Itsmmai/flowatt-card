@@ -3,7 +3,7 @@
  * Eén bestand, geen dependencies. Laden als resource: /local/flowatt/flowatt-card.js
  * Gebruik:  type: custom:flowatt-card   (alle entiteiten hebben defaults, overschrijfbaar)
  */
-const FW_VERSION = "0.3.3";
+const FW_VERSION = "0.4.0";
 
 const FW_DEFAULTS = {
   sections: ["header", "flow", "car", "solar", "prices", "usage", "water", "gas"],
@@ -33,6 +33,9 @@ const FW_DEFAULTS = {
   solar_remaining: null, solar_tomorrow: null, irradiance: null,
   gas_stat: null, outside_temp: null,
   // verbruik vandaag
+  // dagtotalen en kosten komen uit de Energie-statistieken (zoals de Energie-tab);
+  // de losse sensoren hieronder zijn alleen terugval, of met today_from_sensors: true
+  today_from_sensors: false,
   grid_import_today: null, grid_export_today: null, power_cost_today: null,
   power_balance_today: null, gas_today: null, gas_price: null,
   standby_power: null, consumers_max: 30, consumers: [],
@@ -376,13 +379,13 @@ class FlowattCard extends HTMLElement {
         </section>`,
       usage: `
         <section class="panel usage">
-          <h2><ha-icon icon="mdi:flash"></ha-icon>${showGas ? "Stroom &amp; gas" : "Stroom"}<em>Vandaag</em></h2>
+          <h2><ha-icon icon="mdi:flash"></ha-icon>${showGas ? "Stroom &amp; gas" : "Stroom"}<em id="uasof">Vandaag</em></h2>
           <div class="grid2${showGas ? "" : " two"}">
             <div class="ut" data-more="grid_import_today"><small><ha-icon icon="mdi:flash"></ha-icon>Stroomverbruik netto</small><b id="unet" class="green">–</b><small id="unetsub" class="sub"></small></div>
             <div class="ut" data-more="power_balance_today"><small><ha-icon icon="mdi:currency-eur"></ha-icon>Stroomsaldo</small><b id="ucost" class="cyan">–</b><small id="ucostsub" class="sub"></small></div>
             ${showGas ? `
             <div class="ut" data-more="gas_today"><small><ha-icon icon="mdi:fire"></ha-icon>Gasverbruik</small><b id="ugas" class="orange">–</b></div>
-            <div class="ut" data-more="gas_price"><small><ha-icon icon="mdi:currency-eur"></ha-icon>Gaskosten (indicatief)</small><b id="ugascost" class="orange">–</b><small id="ugassub" class="sub"></small></div>
+            <div class="ut" data-more="gas_price"><small><ha-icon icon="mdi:currency-eur"></ha-icon><span id="ugaslbl">Gaskosten (indicatief)</span></small><b id="ugascost" class="orange">–</b><small id="ugassub" class="sub"></small></div>
             ` : ""}
           </div>
         </section>`,
@@ -604,16 +607,32 @@ class FlowattCard extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
 
     // --- verbruik ---
-    const imp = this._num(c.grid_import_today), exp = this._num(c.grid_export_today);
+    if (!c.today_from_sensors && (!this._todayTry || Date.now() - this._todayTry > 300000
+      || (this._todayHour && Math.floor(Date.now() / 3600000) * 3600000 !== this._todayHour && Date.now() - this._todayTry > 60000))) this._loadToday();
+    const T = this._todayVals();
+    const imp = T.imp, exp = T.exp;
+    this._set("#uasof", T.from ? `Vandaag tot ${hhmm(new Date(this._todayHour))}` : "Vandaag");
     this._set("#unet", imp === null ? "–" : `${nl(imp - (exp || 0), 2)} kWh`);
     this._set("#unetsub", imp === null ? "" : `↓ ${nl(imp, 1)} afname · ↑ ${nl(exp || 0, 1)} terug`);
-    const bal = this._num(c.power_balance_today), cost = this._num(c.power_cost_today);
-    this._set("#ucost", bal === null ? "–" : `€ ${nl(bal, 2)}`);
-    this._set("#ucostsub", cost === null ? "" : `kosten € ${nl(cost, 2)}`);
-    const gas = this._num(c.gas_today), gp = this._num(c.gas_price);
+    if (T.impCost !== null) {
+      this._set("#ucost", `€ ${nl(T.impCost - (T.expComp || 0), 2)}`);
+      this._set("#ucostsub", `kosten € ${nl(T.impCost, 2)}${T.expComp ? ` · terug € ${nl(T.expComp, 2)}` : ""}`);
+    } else {
+      const bal = this._num(c.power_balance_today), cost = this._num(c.power_cost_today);
+      this._set("#ucost", bal === null ? "–" : `€ ${nl(bal, 2)}`);
+      this._set("#ucostsub", cost === null ? "" : `kosten € ${nl(cost, 2)}`);
+    }
+    const gas = T.gas, gp = this._num(c.gas_price);
     this._set("#ugas", gas === null ? "–" : `${nl(gas, 2)} m³`);
-    this._set("#ugascost", gas === null || gp === null ? "–" : `€ ${nl(gas * gp, 2)}`);
-    this._set("#ugassub", gp === null ? "" : `à € ${nl(gp, 3)}/m³`);
+    if (T.gasCost !== null) {
+      this._set("#ugaslbl", "Gaskosten");
+      this._set("#ugascost", `€ ${nl(T.gasCost, 2)}`);
+      this._set("#ugassub", gas ? `gem. € ${nl(T.gasCost / gas, 3)}/m³` : "");
+    } else {
+      this._set("#ugaslbl", "Gaskosten (indicatief)");
+      this._set("#ugascost", gas === null || gp === null ? "–" : `€ ${nl(gas * gp, 2)}`);
+      this._set("#ugassub", gp === null ? "" : `à € ${nl(gp, 3)}/m³`);
+    }
 
     // --- lampen ---
     this.shadowRoot.querySelectorAll("[data-light]").forEach((el) => {
@@ -967,7 +986,8 @@ class FlowattCard extends HTMLElement {
     const N = this._gasDays || 7, lineMode = this._gasLine || "price";
     this.shadowRoot.querySelectorAll('[data-tabs="gasrange"] button').forEach((b) => b.classList.toggle("on", +b.dataset.day === N));
     this.shadowRoot.querySelectorAll('[data-tabs="gasline"] button').forEach((b) => b.classList.toggle("on", b.dataset.day === lineMode));
-    const todayM3 = this._num(c.gas_today), curPrice = this._num(c.gas_price), curTemp = this._num(c.outside_temp);
+    const TV = this._todayVals();
+    const todayM3 = TV.gas, curPrice = TV.gasCost !== null && TV.gas ? TV.gasCost / TV.gas : this._num(c.gas_price), curTemp = this._num(c.outside_temp);
     const key = `${N}|${lineMode}|${todayM3}|${curPrice}|${curTemp}|${g ? Object.keys(g.m3).length : 0}|${this._lastQ}`;
     if (!g || key === this._gasKey) return;
     this._gasKey = key;
@@ -1105,6 +1125,70 @@ class FlowattCard extends HTMLElement {
     if (!Number.isFinite(v)) return null;
     const u = (st.attributes.unit_of_measurement || "W").toLowerCase();
     return u === "kw" ? v * 1000 : u === "mw" ? v * 1e6 : v;
+  }
+
+  // ================= dagtotalen uit de Energie-statistieken =================
+  // Zelfde bron en rekenwijze als de Energie-tab: de verandering vandaag (vanaf 00:00) van de
+  // meters en de kostensensoren uit de Energie-instellingen (recorder/statistic_during_period).
+  async _loadToday() {
+    if (this._todayBusy || !this._hass) return;
+    this._todayBusy = true;
+    this._todayTry = Date.now();
+    try {
+      if (!this._todaySrc) {
+        const prefs = await this._hass.callWS({ type: "energy/get_prefs" });
+        let cost = {};
+        try { cost = (await this._hass.callWS({ type: "energy/info" }))?.cost_sensors || {}; } catch (e) { /* oudere HA */ }
+        const S = { imp: [], exp: [], impCost: [], expComp: [], gas: [], gasCost: [], water: [], waterCost: [] };
+        const add = (k, id) => { if (id && !S[k].includes(id)) S[k].push(id); };
+        for (const src of prefs?.energy_sources || []) {
+          if (src.type === "grid") {
+            // nieuw formaat: alles op de netbron; oud formaat: lijsten flow_from / flow_to
+            for (const f of src.flow_from || [src]) if (f.stat_energy_from) { add("imp", f.stat_energy_from); add("impCost", f.stat_cost || cost[f.stat_energy_from]); }
+            for (const f of src.flow_to || [src]) if (f.stat_energy_to) { add("exp", f.stat_energy_to); add("expComp", f.stat_compensation || cost[f.stat_energy_to]); }
+          } else if (src.type === "gas" || src.type === "water") {
+            add(src.type, src.stat_energy_from);
+            add(src.type + "Cost", src.stat_cost || cost[src.stat_energy_from]);
+          }
+        }
+        this._todaySrc = S;
+      }
+      const S = this._todaySrc, ids = [...new Set(Object.values(S).flat())];
+      if (!ids.length) { this._today = null; return; }
+      // net als de Energie-tab: alleen volle uren, van 00:00 tot het begin van dit uur
+      const day0 = this._dayStart(0), hour0 = Math.floor(Date.now() / 3600000) * 3600000;
+      const res = hour0 <= day0 ? ids.map((id) => [id, 0]) : await Promise.all(ids.map((id) => this._hass.callWS({
+        type: "recorder/statistic_during_period", statistic_id: id,
+        fixed_period: { start_time: new Date(day0).toISOString(), end_time: new Date(hour0).toISOString() },
+        types: ["change"], units: { energy: "kWh", volume: "m³" },
+      }).then((r) => [id, r?.change ?? 0], () => [id, undefined])));
+      const val = Object.fromEntries(res);
+      // een totaal telt alleen als alle bronnen ervan een waarde gaven
+      const sum = (k) => {
+        if (!S[k].length) return null;
+        const v = S[k].map((id) => val[id]);
+        return v.every((x) => typeof x === "number" && Number.isFinite(x)) ? v.reduce((a, b) => a + b, 0) : null;
+      };
+      this._today = Object.fromEntries(Object.keys(S).map((k) => [k, sum(k)]));
+      this._todayDay = day0;
+      this._todayHour = hour0;
+      this._gasKey = null; this._waterKey = null;
+      this._update();
+    } catch (e) { this._today = null; } finally { this._todayBusy = false; }
+  }
+
+  // dagtotalen: statistiek als die er is, anders de losse sensor
+  _todayVals() {
+    const c = this._config;
+    const T = !c.today_from_sensors && this._todayDay === this._dayStart(0) ? this._today || {} : {};
+    const pick = (k, id) => (typeof T[k] === "number" ? T[k] : id === undefined ? null : this._num(id));
+    return {
+      from: Object.keys(T).length > 0,
+      imp: pick("imp", c.grid_import_today), exp: pick("exp", c.grid_export_today),
+      impCost: pick("impCost"), expComp: pick("expComp"),
+      gas: pick("gas", c.gas_today), gasCost: pick("gasCost"),
+      water: pick("water", c.water_today), waterCost: pick("waterCost"),
+    };
   }
 
   // apparatenlijst uit de Energie-instellingen (zelfde bron als /energy/now), incl. hierarchie via included_in_stat
@@ -1343,7 +1427,9 @@ class FlowattCard extends HTMLElement {
     const c = this._config, g = this._gas;
     const N = this._waterDays || 7;
     this.shadowRoot.querySelectorAll('[data-tabs="waterrange"] button').forEach((b) => b.classList.toggle("on", +b.dataset.day === N));
-    const todayM3 = this._num(c.water_today), flow = this._num(c.water_flow), price = this._num(c.water_price);
+    const TW = this._todayVals();
+    const todayM3 = TW.water, flow = this._num(c.water_flow);
+    const price = TW.waterCost !== null && TW.water ? TW.waterCost / TW.water : this._num(c.water_price);
     const wl = this._$("#wlive");
     if (wl) {
       wl.classList.toggle("on", (flow || 0) > 0);
@@ -2216,6 +2302,9 @@ class FWEditor extends HTMLElement {
         ${FW_CAR_FIELDS.map(([k, l, ph]) => `<div class="f"><span>${l}</span>${k === "car_vehicle" ? `<span class="pick" data-pick="${k}"></span>` : `<input data-f="${k}" placeholder="${ph}" value="${fwEsc(this._c?.[k] ?? "")}">`}</div>`).join("")}
       </div>
       <p><small><b>Koppeling met evcc:</b> kies het evcc-voertuig (<code>select.evcc_…_vehicle_name</code>). De kaart neemt dan merk, model, accu, actieradius, laadvermogen, aangesloten/laden, laadplan, sessie en laadmodus zelf over van dat laadpunt. Nodig: een draaiende <a href="https://evcc.io" target="_blank" rel="noopener">evcc</a> en de <a href="${FW_EVCC_LINK}" target="_blank" rel="noopener">evcc-integratie (HACS: marq24/ha-evcc)</a>. Wat je zelf in YAML invult gaat altijd voor. Zonder eigen foto of image-entiteit zoekt de kaart een foto op merk, model en kleur (imagin.studio). <code>none</code> = geen foto.</small></p>
+      <h4>Dagtotalen</h4>
+      <div class="row"><label><input type="checkbox" data-bool="today_from_sensors" ${this._c?.today_from_sensors ? "checked" : ""}> Losse sensoren gebruiken in plaats van de Energie-statistieken</label></div>
+      <p><small>Standaard komen verbruik en kosten van vandaag uit de statistieken van je Energie-instellingen, net als in de Energie-tab. De sensoren onder "Vandaag" zijn dan alleen terugval.</small></p>
       <h4>Verwarmingsadvies</h4>
       <div class="row"><label><input type="checkbox" data-bool="heat_advice" ${this._c?.heat_advice ? "checked" : ""}> Icoon in de kop: gas of ${fwEsc(this._c?.heat_pump_name || "airco")} goedkoper?</label></div>
       ${this._c?.heat_advice ? `<div class="car">${FW_HEAT_FIELDS.map(([k, l, ph]) => `<div class="f"><span>${l}</span><input data-f="${k}" placeholder="${ph}" value="${fwEsc(this._c?.[k] ?? "")}"></div>`).join("")}</div>

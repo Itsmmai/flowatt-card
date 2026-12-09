@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 (alpha)
+- **Dagtotalen en kosten zoals de Energie-tab.** Het blok "Stroom & gas" en de gas- en waterblokken halen verbruik en kosten van vandaag nu rechtstreeks uit de statistieken van je Energie-instellingen (`recorder/statistic_during_period`), van 00:00 tot het laatste hele uur. Daardoor lopen ze gelijk met de Energie-tab. Gaskosten zijn niet meer indicatief maar echt (tegen de uurprijs). In de kop staat tot hoe laat.
+- Werkt met het nieuwe en het oude formaat van de netbron; kostensensoren via `stat_cost`/`stat_compensation` of de door HA aangemaakte sensoren (`energy/info`).
+- De losse dag-sensoren zijn terugval; met `today_from_sensors: true` (of het vinkje in de editor) worden ze altijd gebruikt.
+
 ## 0.3.3 (alpha)
 - Verwarmingsadvies: periodes zijn nu **nu**, **komende 4 uur**, **komende 12 uur** en **komende 24 uur**. Zijn de prijzen nog niet 24 uur vooruit bekend (meestal vóór 13:00), dan wordt het laatste blok **rest van vandaag**. Marges voor *zeker*: 10%, 15%, 20% en 30%.
 

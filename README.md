@@ -157,6 +157,10 @@ De kaart leidt uit die naam het laadpunt af (`evcc_wallbox`) en vult zelf in: `c
 | `irradiance` | Instraling (W/m²) |
 
 ### Vandaag, gas en water
+**Verbruik en kosten van vandaag komen automatisch uit je Energie-instellingen**, met dezelfde statistieken en rekenwijze als de Energie-tab van HA: netafname, teruglevering, kosten en terugleververgoeding, gas en water, van 00:00 tot het laatste hele uur (zoals de Energie-tab). In de kop van het blok staat tot hoe laat. Kosten komen uit de kostensensoren die HA zelf voor de Energie-tab maakt. Je hoeft hiervoor niets in te stellen.
+
+De sensoren hieronder zijn alleen nog terugval (als iets niet in je Energie-instellingen staat), of zet `today_from_sensors: true` om ze altijd te gebruiken.
+
 `grid_import_today`, `grid_export_today`, `power_cost_today`, `power_balance_today`, `gas_today`, `gas_price`, `gas_stat` (gasmeter met statistiek), `outside_temp`, `water_today` (m³), `water_flow` (L/min), `water_price`, `water_stat` (watermeter met statistiek).
 
 ### Verwarmingsadvies: gas of airco?

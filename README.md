@@ -220,6 +220,20 @@ Stuurt een melding als het vermogen langer dan *x* minuten boven *y* watt blijft
 
 Het telt pas als voorbij als het verbruik een paar minuten onder de drempel blijft (standaard 5 min), zodat een oven die aan en uit schakelt geen reeks meldingen geeft. Verder hetzelfde als bij Waterlek: herinnering (standaard elk half uur), bericht "✅ Stroomverbruik weer normaal", stilteperiode, pauze-entiteiten (bv. "auto laden"), extra acties, Alert Redux en een statustekst (ok-tekst "Verbruik normaal"). Opnieuw controleren gebeurt na de stilteperiode, na een herstart of herladen en als een pauze eindigt.
 
+### Stroombewaking
+[![Blueprint importeren](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FItsmmai%2Fflowatt-card%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fflowatt%2Fstroombewaking.yaml)
+
+Vier losse controles, elk met een eigen Alert Redux-alert (of een gewone melding):
+- **Stroomstoring**: je omvormer of thuisaccu meldt "off grid", of je slimme meter geeft een tijd geen gegevens meer.
+- **Thuisaccu bijna leeg**: de laadtoestand zakt onder een grens, eventueel alleen als de stroom op dat moment duur is.
+- **Sluipverbruik 's nachts**: in een nachtvenster (standaard 02:00–05:00) zakt het verbruik nergens onder een grens.
+- **Opvallend verbruik**: het afgelopen uur gebruikte het huis veel meer dan normaal op dat uur, en meer dan op dat uur in alle vergelijkingsdagen. Met pauze-entiteiten, bv. de laadpaal.
+
+### Energieoverzicht
+[![Blueprint importeren](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FItsmmai%2Fflowatt-card%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fflowatt%2Fenergieoverzicht.yaml)
+
+Elke maandag een weekoverzicht en/of elke 1e een maandoverzicht naar je telefoon of Pushover: stroom van en naar het net, zon, thuisaccu, gas, gas per graaddag, water en kosten. Steeds met het verschil met de vorige periode en, als er gegevens zijn, met dezelfde periode vorig jaar. Alles komt uit de statistieken van het Energie-dashboard. Testen kan met het event `flowatt_energieoverzicht` (data `periode: week` of `maand`).
+
 ## Ontwikkeling
 Eén bestand zonder build-stap: `dist/flowatt-card.js`. Testen met `npm install && npm test` (syntaxcontrole plus een rooktest met nep-HA). Een nieuwe versie: hoog `FW_VERSION` op, werk `CHANGELOG.md` bij en start **Actions → Release → Run workflow**. Versies onder 1.0 worden als alpha/pre-release gepubliceerd.
 

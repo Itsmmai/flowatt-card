@@ -1,0 +1,362 @@
+blueprint:
+  name: Flowatt – Energieoverzicht
+  description: >-
+    Stuurt elke week (maandagochtend) en/of elke maand (de 1e) een overzicht van je stroom, gas en water naar
+    je telefoon, Pushover of een andere notify-dienst. Per post zie je het verbruik en het verschil met de
+    vorige week of maand, en met dezelfde periode vorig jaar zodra daar gegevens van zijn.
+
+
+    Ook mogelijk: zon, teruglevering en thuisaccu, de kosten in euro's (uit de kostenstatistieken van het
+    Energie-dashboard), en gas per graaddag: gasverbruik gedeeld door de "koude" van die periode, zodat een
+    koude week niet meteen als slecht telt.
+
+
+    Alle cijfers komen uit de statistieken van Home Assistant. Kies dus dezelfde sensoren als in het
+    Energie-dashboard (Instellingen → Dashboards → Energie). Een lege invoer wordt overgeslagen.
+
+
+    Testen zonder te wachten: stuur in Ontwikkelhulpmiddelen → Gebeurtenissen het event
+    `flowatt_energieoverzicht` met data `periode: week` of `periode: maand`. Hoort bij de Flowatt-kaart.
+  domain: automation
+  author: Itsmmai
+  source_url: https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/energieoverzicht.yaml
+  homeassistant:
+    min_version: 2025.4.0
+  input:
+    when_section:
+      name: Wanneer
+      icon: mdi:calendar-clock
+      input:
+        weekly:
+          name: Elke week
+          description: Op maandag, over maandag t/m zondag van de week ervoor.
+          default: true
+          selector:
+            boolean: {}
+        monthly:
+          name: Elke maand
+          description: Op de 1e van de maand, over de maand ervoor.
+          default: true
+          selector:
+            boolean: {}
+        report_time:
+          name: Tijdstip
+          default: "08:00:00"
+          selector:
+            time: {}
+        compare_year:
+          name: Ook vergelijken met vorig jaar
+          description: Alleen als er van die periode genoeg gegevens zijn.
+          default: true
+          selector:
+            boolean: {}
+    energy_section:
+      name: Stroom
+      icon: mdi:flash
+      input:
+        grid_import:
+          name: Stroom van het net (kWh)
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: energy
+        grid_export:
+          name: Teruggeleverd aan het net (kWh)
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: energy
+        solar:
+          name: Zonne-opwek (kWh)
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: energy
+        battery_in:
+          name: Thuisaccu geladen (kWh)
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: energy
+        battery_out:
+          name: Thuisaccu ontladen (kWh)
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: energy
+    gas_water_section:
+      name: Gas en water
+      icon: mdi:fire
+      input:
+        gas:
+          name: Gas (m³)
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: gas
+        water:
+          name: Water (m³ of liter)
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: water
+        outdoor_temp:
+          name: Buitentemperatuur
+          description: Optioneel. Voor gas per graaddag (stookgrens 18 °C).
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: temperature
+    cost_section:
+      name: Kosten
+      icon: mdi:currency-eur
+      collapsed: true
+      input:
+        cost_import:
+          name: Kosten stroom van het net
+          description: >-
+            Het Energie-dashboard maakt hiervoor zelf sensoren aan, met "_cost" achter de naam van de
+            netsensor (bv. sensor.…_import_energy_cost).
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: monetary
+        comp_export:
+          name: Vergoeding teruglevering
+          description: Eindigt meestal op "_compensation".
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: monetary
+        cost_gas:
+          name: Kosten gas
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: monetary
+        cost_water:
+          name: Kosten water
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: monetary
+    notify_section:
+      name: Melding
+      icon: mdi:bell-ring
+      input:
+        notify_services:
+          name: Meldingsdiensten
+          description: >-
+            Eén of meer notify-diensten, bv. notify.mobile_app_iphone en notify.pushover (de naam die je bij
+            Pushover hebt gekozen).
+          default: []
+          selector:
+            text:
+              multiple: true
+        notify_title:
+          name: Titel
+          default: "📊 Energieoverzicht"
+          selector:
+            text: {}
+
+mode: queued
+max: 4
+
+triggers:
+  - trigger: time
+    id: dag
+    at: !input report_time
+  - trigger: event
+    id: test
+    event_type: flowatt_energieoverzicht
+
+variables:
+  week_aan: !input weekly
+  maand_aan: !input monthly
+  jaar_aan: !input compare_year
+  diensten: !input notify_services
+  titel: !input notify_title
+  ids:
+    imp: !input grid_import
+    exp: !input grid_export
+    pv: !input solar
+    acc_in: !input battery_in
+    acc_uit: !input battery_out
+    gas: !input gas
+    water: !input water
+    temp: !input outdoor_temp
+    k_imp: !input cost_import
+    k_exp: !input comp_export
+    k_gas: !input cost_gas
+    k_water: !input cost_water
+  stat_ids: "{{ ids.values() | select('string') | reject('eq', '') | unique | list }}"
+  perioden: >-
+    {% if trigger.id == 'test' %}{{ [trigger.event.data.periode | default('week')] }}
+    {% else %}
+      {% set p = [] %}
+      {% if week_aan and now().weekday() == 0 %}{% set p = p + ['week'] %}{% endif %}
+      {% if maand_aan and now().day == 1 %}{% set p = p + ['maand'] %}{% endif %}
+      {{ p }}
+    {% endif %}
+
+conditions:
+  - condition: template
+    value_template: "{{ perioden | count > 0 and stat_ids | count > 0 and diensten | count > 0 }}"
+
+actions:
+  - repeat:
+      for_each: "{{ perioden }}"
+      sequence:
+        # periodes: deze (net afgelopen), de vorige, en dezelfde vorig jaar
+        - variables:
+            periode: "{{ repeat.item }}"
+            eind: >-
+              {% if repeat.item == 'maand' %}{{ today_at().replace(day=1) }}
+              {% else %}{{ today_at() - timedelta(days=now().weekday()) }}{% endif %}
+        - variables:
+            begin: >-
+              {% set e = eind | as_datetime %}
+              {% if periode == 'maand' %}{{ (e - timedelta(days=1)).replace(day=1) }}{% else %}{{ e - timedelta(days=7) }}{% endif %}
+        - variables:
+            v_begin: >-
+              {% set b = begin | as_datetime %}
+              {% if periode == 'maand' %}{{ (b - timedelta(days=1)).replace(day=1) }}{% else %}{{ b - timedelta(days=7) }}{% endif %}
+            j_begin: >-
+              {% set b = begin | as_datetime %}
+              {% if periode == 'maand' %}{{ b.replace(year=b.year - 1) }}{% else %}{{ b - timedelta(days=364) }}{% endif %}
+            j_eind: >-
+              {% set e = eind | as_datetime %}
+              {% if periode == 'maand' %}{{ e.replace(year=e.year - 1) }}{% else %}{{ e - timedelta(days=364) }}{% endif %}
+        - action: recorder.get_statistics
+          continue_on_error: true
+          data:
+            statistic_ids: "{{ stat_ids }}"
+            start_time: "{{ begin }}"
+            end_time: "{{ eind }}"
+            period: day
+            types: [change, mean]
+            units:
+              energy: kWh
+              volume: m³
+          response_variable: s_nu
+        - action: recorder.get_statistics
+          continue_on_error: true
+          data:
+            statistic_ids: "{{ stat_ids }}"
+            start_time: "{{ v_begin }}"
+            end_time: "{{ begin }}"
+            period: day
+            types: [change, mean]
+            units:
+              energy: kWh
+              volume: m³
+          response_variable: s_vorig
+        - if:
+            - condition: template
+              value_template: "{{ jaar_aan }}"
+          then:
+            - action: recorder.get_statistics
+              continue_on_error: true
+              data:
+                statistic_ids: "{{ stat_ids }}"
+                start_time: "{{ j_begin }}"
+                end_time: "{{ j_eind }}"
+                period: day
+                types: [change, mean]
+                units:
+                  energy: kWh
+                  volume: m³
+              response_variable: s_jaar
+        # totalen per periode; none = te weinig gegevens
+        - variables:
+            totalen: >-
+              {% set vensters = [
+                   [s_nu if s_nu is defined else {}, begin, eind],
+                   [s_vorig if s_vorig is defined else {}, v_begin, begin],
+                   [s_jaar if jaar_aan and s_jaar is defined else {}, j_begin, j_eind]] %}
+              {% set out = namespace(l=[]) %}
+              {% for v in vensters %}
+                {% set st = v[0].statistics if v[0] is mapping and v[0].statistics is defined else {} %}
+                {% set dagen = ((v[2] | as_datetime) - (v[1] | as_datetime)).days %}
+                {% set ns = namespace(p=[]) %}
+                {% for k, e in ids.items() %}
+                  {% set rows = st[e] if e and e in st else [] %}
+                  {% if k == 'temp' %}
+                    {% set means = rows | selectattr('mean', 'defined') | map(attribute='mean') | select('number') | list %}
+                    {% set gd = namespace(v=0) %}
+                    {% for m in means %}{% set gd.v = gd.v + ([0, 18 - m] | max) %}{% endfor %}
+                    {% set ns.p = ns.p + [('gd', gd.v if means | count >= dagen * 0.9 else none)] %}
+                  {% else %}
+                    {% set ch = rows | selectattr('change', 'defined') | map(attribute='change') | select('number') | list %}
+                    {% set ns.p = ns.p + [(k, ch | sum if ch | count >= dagen * 0.9 else none)] %}
+                  {% endif %}
+                {% endfor %}
+                {% set d = dict(ns.p) %}
+                {% set kosten = [d.k_imp, d.k_gas, d.k_water] | select('number') | list %}
+                {% set kost = (kosten | sum) - (d.k_exp if d.k_exp is number else 0) if kosten | count > 0 else none %}
+                {% set gpg = d.gas / d.gd if d.gas is number and d.gd is number and d.gd > 0 else none %}
+                {% set out.l = out.l + [dict(d, kost=kost, gpg=gpg)] %}
+              {% endfor %}
+              {{ out.l }}
+        - variables:
+            bericht: >-
+              {% set nu, vorig, jaar = totalen[0], totalen[1], totalen[2] %}
+              {% set w = 'vorige week' if periode == 'week' else 'vorige maand' %}
+              {% macro g(x, d) %}{{ ('%.' ~ d ~ 'f') | format(x) | replace('.', ',') }}{% endmacro %}
+              {% macro pct(a, b) %}{% if a is number and b is number and b > 0.0001 %}{% set p = ((a - b) / b * 100) | round(0) | int %}{{ ('+' if p > 0 else '') ~ p ~ '%' }}{% endif %}{% endmacro %}
+              {% macro cmp(k) %}{% set ns = namespace(l=[]) %}{% set a = pct(nu[k], vorig[k]) %}{% if a %}{% set ns.l = ns.l + [a ~ ' vs ' ~ w] %}{% endif %}{% set b = pct(nu[k], jaar[k]) %}{% if b %}{% set ns.l = ns.l + [b ~ ' vs vorig jaar'] %}{% endif %}{{ ' (' ~ ns.l | join(', ') ~ ')' if ns.l else '' }}{% endmacro %}
+              {% set r = namespace(l=[]) %}
+              {% if nu.imp is number %}{% set r.l = r.l + ['⚡ Van het net: ' ~ g(nu.imp, 0) ~ ' kWh' ~ cmp('imp')] %}{% endif %}
+              {% if nu.exp is number %}{% set r.l = r.l + ['↩️ Teruggeleverd: ' ~ g(nu.exp, 0) ~ ' kWh' ~ cmp('exp')] %}{% endif %}
+              {% if nu.pv is number %}{% set r.l = r.l + ['☀️ Zon: ' ~ g(nu.pv, 0) ~ ' kWh' ~ cmp('pv')] %}{% endif %}
+              {% if nu.acc_in is number or nu.acc_uit is number %}{% set r.l = r.l + ['🔋 Accu: ' ~ g(nu.acc_in or 0, 0) ~ ' kWh geladen, ' ~ g(nu.acc_uit or 0, 0) ~ ' kWh ontladen'] %}{% endif %}
+              {% if nu.gas is number %}{% set r.l = r.l + ['🔥 Gas: ' ~ g(nu.gas, 1) ~ ' m³' ~ cmp('gas')] %}{% endif %}
+              {% if nu.gpg is number %}{% set r.l = r.l + ['🌡️ Per graaddag: ' ~ g(nu.gpg, 2) ~ ' m³ (' ~ g(nu.gd, 0) ~ ' graaddagen)' ~ cmp('gpg')] %}{% endif %}
+              {% if nu.water is number %}{% set r.l = r.l + ['💧 Water: ' ~ g(nu.water * 1000, 0) ~ ' liter' ~ cmp('water')] %}{% endif %}
+              {% if nu.kost is number %}
+                {% set det = namespace(l=[]) %}
+                {% if nu.k_imp is number %}{% set det.l = det.l + ['stroom €' ~ g(nu.k_imp, 2)] %}{% endif %}
+                {% if nu.k_exp is number %}{% set det.l = det.l + ['terug −€' ~ g(nu.k_exp, 2)] %}{% endif %}
+                {% if nu.k_gas is number %}{% set det.l = det.l + ['gas €' ~ g(nu.k_gas, 2)] %}{% endif %}
+                {% if nu.k_water is number %}{% set det.l = det.l + ['water €' ~ g(nu.k_water, 2)] %}{% endif %}
+                {% set r.l = r.l + ['💶 Kosten: €' ~ g(nu.kost, 2) ~ cmp('kost') ~ '\n     ' ~ det.l | join(' · ')] %}
+              {% endif %}
+              {{ r.l | join('\n') if r.l else 'Geen gegevens gevonden voor deze periode.' }}
+            kop: >-
+              {% set b = begin | as_datetime %}
+              {% set e = (eind | as_datetime) - timedelta(days=1) %}
+              {% set mnd = ['januari','februari','maart','april','mei','juni','juli','augustus','september','oktober','november','december'] %}
+              {% if periode == 'maand' %}{{ mnd[b.month - 1] | capitalize }} {{ b.year }}
+              {% else %}Week {{ b.isocalendar()[1] }} ({{ b.day }} {{ mnd[b.month - 1][:3] }} – {{ e.day }} {{ mnd[e.month - 1][:3] }}){% endif %}
+        - repeat:
+            for_each: "{{ diensten }}"
+            sequence:
+              - action: "{{ repeat.item | trim }}"
+                continue_on_error: true
+                data:
+                  title: "{{ titel }} · {{ kop | trim }}"
+                  message: "{{ bericht | trim }}"

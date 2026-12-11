@@ -19,7 +19,9 @@ blueprint:
     bericht zodra het water weer stilstaat. Daarna een korte stilteperiode, zodat
     steeds kort stoppen en weer lopen geen reeks meldingen geeft. Na de stilteperiode,
     na een herstart of herladen en als een pauze eindigt, wordt opnieuw gecontroleerd,
-    zodat een lek dat in die tijd begon alsnog gemeld wordt. Hoort bij de Flowatt-kaart,
+    zodat een lek dat in die tijd begon alsnog gemeld wordt. De losse controles (micro-lek,
+    lekscore, sluipverbruik, watermeter) worden bovendien elk uur bijgewerkt, zodat er niets
+    verloren gaat als er net een ander alarm loopt. Hoort bij de Flowatt-kaart,
     maar werkt met elke doorstromingssensor in L/min."
   domain: automation
   author: Itsmmai
@@ -496,23 +498,12 @@ triggers:
     and not (f | is_number and f | float > 0) }}'
   for:
     hours: !input meter_dead_hours
-- trigger: template
-  id: sluip_gezien
-  value_template: '{% if vol_list | count > 0 and trickle_h | float(0) > 0 %}{%
-    set e = vol_list[0] %}{% set v = states(e) | float(0) %}{% set u = state_attr(e,
-    ''unit_of_measurement'') %}{{ (v * 1000 if u in [''m³'', ''m3''] else v) > trickle_thr
-    | float(0) }}{% else %}false{% endif %}'
-  for:
-    hours: !input trickle_hours
 - trigger: time
   id: sluip_melden
   at: !input trickle_report_at
 - trigger: state
   id: meter_gezien
   entity_id: !input flow_sensor
-  not_from:
-  - unavailable
-  - unknown
   not_to:
   - unavailable
   - unknown
@@ -522,17 +513,16 @@ triggers:
   value_template: '{{ meter_mem_list | count > 0 and away_list | count > 0 and away_list
     | map(''states'') | select(''in'', aw_states) | list | count == 0 }}'
 - trigger: time_pattern
-  id: meter_check
+  id: controle
   minutes: 7
-  enabled: '{{ meter_mem_list | count > 0 }}'
 - trigger: template
   id: zacht_aan
   value_template: '{{ soft_list | count > 0 and soft_list | select(''is_state'', ''on'')
     | list | count > 0 }}'
 - trigger: template
   id: zacht_uit
-  value_template: '{{ soft_list | count > 0 and soft_list | select(''is_state'', ''on'')
-    | list | count == 0 }}'
+  value_template: '{{ soft_list | count > 0 and soft_list | select(''is_state'', ''off'')
+    | list | count == soft_list | count }}'
 - trigger: template
   id: score_hoog
   value_template: '{{ score_list | count > 0 and states(score_list[0]) | float(0)
@@ -541,8 +531,10 @@ triggers:
     minutes: !input score_minutes
 - trigger: template
   id: score_laag
-  value_template: '{{ score_list | count > 0 and states(score_list[0]) | is_number
-    and states(score_list[0]) | float(0) < score_thr | float(0) - 5 }}'
+  value_template: >-
+    {% set s = states(score_list[0]) if score_list | count > 0 else 'x' %}
+    {{ s | is_number and s | float < score_thr | float(0)
+       and (s | float < score_thr | float(0) - 5 or s | float <= 0) }}
 - trigger: homeassistant
   id: recheck
   event: start
@@ -571,6 +563,10 @@ variables:
   away_states: !input away_states
   soft_alerts: !input soft_alert_redux_alerts
   score_alerts: !input score_alert_redux_alerts
+  t_after: !input trickle_after
+  t_before: !input trickle_before
+  t_report: !input trickle_report_at
+  score_min: !input score_minutes
   reden: '{{ trigger.id if trigger.id in [''continu'', ''geen_nul'', ''sensor'', ''meter'']
     else '''' }}'
 conditions:
@@ -580,64 +576,242 @@ conditions:
   value_template: '{{ trigger.id == ''recheck'' or pause | select(''is_state'', [''on'',
     ''open'']) | list | count == 0 }}'
 actions:
-- alias: Sluipverbruik en watermeter-geheugen (korte runs, stoppen daarna)
+- alias: Korte controles (stoppen daarna; wat wegvalt wordt elk uur en na een alarm ingehaald)
   choose:
-  - conditions:
-    - condition: trigger
-      id: sluip_gezien
-    sequence:
-    - condition: time
-      after: !input trickle_after
-      before: !input trickle_before
-    - condition: template
-      value_template: '{{ trickle_mem_list | count > 0 }}'
-    - action: input_datetime.set_datetime
-      target:
-        entity_id: '{{ trickle_mem_list[0] }}'
-      data:
-        timestamp: '{{ now().timestamp() }}'
-    - stop: Sluipverbruik onthouden tot het meldmoment
   - conditions:
     - condition: trigger
       id: sluip_melden
     sequence:
-    - variables:
-        sluip_ts: '{{ state_attr(trickle_mem_list[0], ''timestamp'') | float(0) if
-          trickle_mem_list | count > 0 else 0 }}'
-    - condition: template
-      value_template: '{{ sluip_ts > now().timestamp() - 86400 }}'
-    - variables:
-        bericht: Vannacht liep er vanaf ca. {{ (sluip_ts - trickle_h | float(0) *
-          3600) | timestamp_custom('%H:%M') }} minstens {{ trickle_h }} uur lang
-          meer dan {{ trickle_thr }} L water per uur. Mogelijk een doorlopend toilet
-          of een druppelende kraan.
-    - if:
-      - condition: template
-        value_template: '{{ trickle_alerts | count > 0 }}'
-      then:
-      - action: alert_redux.fire
-        continue_on_error: true
-        target:
-          entity_id: '{{ trickle_alerts }}'
-        data:
+    - &verzoen
+      alias: Losse controles bijwerken (micro-lek, lekscore, sluipverbruik-melding)
+      sequence:
+      - variables:
+          zacht_aan_nu: "{{ soft_list | select('is_state', 'on') | list }}"
+          zacht_alle_uit: "{{ soft_list | count > 0 and soft_list | select('is_state', 'off') | list | count == soft_list | count }}"
+          zacht_stil: "{{ soft_alerts | select('is_state', 'idle') | list }}"
+          zacht_open: "{{ soft_alerts | reject('is_state', 'idle') | list }}"
+      - if:
+        - condition: template
+          value_template: "{{ zacht_aan_nu | count > 0 and zacht_stil | count > 0 }}"
+        then:
+        - action: alert_redux.fire
+          continue_on_error: true
+          target:
+            entity_id: "{{ zacht_stil }}"
           data:
-            reden: sluipverbruik
-            bericht: '{{ bericht }}'
-    - if:
+            data:
+              reden: sensor_eigen
+              bericht: >-
+                Lekdetectie: {{ zacht_aan_nu | map('state_attr', 'friendly_name') | join(', ') }}. Check kranen en toiletten.
+      - if:
+        - condition: template
+          value_template: "{{ zacht_alle_uit and zacht_open | count > 0 }}"
+        then:
+        - action: alert_redux.dismiss
+          continue_on_error: true
+          target:
+            entity_id: "{{ zacht_open }}"
+      - if:
+        - condition: template
+          value_template: "{{ score_list | count > 0 and score_alerts | count > 0 }}"
+        then:
+        - action: recorder.get_history
+          continue_on_error: true
+          data:
+            entity_id: "{{ score_list[0] }}"
+            start_time: "{{ now() - timedelta(minutes=score_min | int(10)) }}"
+            end_time: "{{ now() }}"
+          response_variable: score_hist
+        - variables:
+            score_nu: "{{ states(score_list[0]) }}"
+            score_waarden: >-
+              {% set h = score_hist.history[score_list[0]] if score_hist is defined and score_hist.history is defined
+                 and score_list[0] in score_hist.history else [] %}
+              {{ h | map(attribute='state') | select('is_number') | map('float') | list }}
+            score_stil: "{{ score_alerts | select('is_state', 'idle') | list }}"
+            score_open: "{{ score_alerts | reject('is_state', 'idle') | list }}"
+        - if:
+          - condition: template
+            value_template: >-
+              {{ score_waarden | count > 0 and score_waarden | min > score_thr | float(0)
+                 and score_stil | count > 0 }}
+          then:
+          - action: alert_redux.fire
+            continue_on_error: true
+            target:
+              entity_id: "{{ score_stil }}"
+            data:
+              data:
+                reden: lekscore
+                bericht: >-
+                  Lekscore water staat op {{ score_nu | float(0) | round(0) | int }}% (drempel {{ score_thr }}%).
+                  Het verbruik wijkt sterk af van normaal: even checken.
+        - if:
+          - condition: template
+            value_template: >-
+              {{ score_nu | is_number and score_nu | float < score_thr | float(0)
+                 and (score_nu | float < score_thr | float(0) - 5 or score_nu | float <= 0)
+                 and score_open | count > 0 }}
+          then:
+          - action: alert_redux.dismiss
+            continue_on_error: true
+            target:
+              entity_id: "{{ score_open }}"
+      - variables:
+          sluip_ts: >-
+            {{ state_attr(trickle_mem_list[0], 'timestamp') | float(0) if trickle_mem_list | count > 0 else 0 }}
+          meld_ts: "{{ today_at(t_report).timestamp() }}"
+      - if:
+        - condition: template
+          value_template: >-
+            {{ trickle_mem_list | count > 0 and sluip_ts > now().timestamp() - 86400
+               and sluip_ts < meld_ts and now().timestamp() >= meld_ts }}
+        then:
+        - variables:
+            bericht: >-
+              Vannacht liep er vanaf ca. {{ (sluip_ts - trickle_h | float(0) * 3600) | timestamp_custom('%H:%M') }}
+              minstens {{ trickle_h }} uur lang meer dan {{ trickle_thr }} L water per uur.
+              Mogelijk een doorlopend toilet of een druppelende kraan.
+        - if:
+          - condition: template
+            value_template: "{{ trickle_alerts | count > 0 }}"
+          then:
+          - action: alert_redux.fire
+            continue_on_error: true
+            target:
+              entity_id: "{{ trickle_alerts }}"
+            data:
+              data:
+                reden: sluipverbruik
+                bericht: "{{ bericht }}"
+        - if:
+          - condition: template
+            value_template: "{{ svc | trim != '' }}"
+          then:
+          - action: "{{ svc | trim }}"
+            continue_on_error: true
+            data:
+              title: "\U0001F4A7 Sluipverbruik vannacht"
+              message: "{{ bericht }}"
+        - action: input_datetime.set_datetime
+          target:
+            entity_id: "{{ trickle_mem_list[0] }}"
+          data:
+            datetime: '2000-01-01 00:00:00'
+    - stop: Losse controles bijgewerkt
+  - conditions:
+    - condition: trigger
+      id: controle
+    sequence:
+    - alias: Sluipverbruik vaststellen (elk uur binnen het nachtvenster, over de laatste uren)
+      if:
       - condition: template
-        value_template: '{{ svc | trim != '''' }}'
+        value_template: >-
+          {% set a, b, n = today_at(t_after), today_at(t_before), now() %}
+          {{ vol_list | count > 0 and trickle_h | float(0) > 0 and trickle_mem_list | count > 0
+             and ((a <= n < b) if a < b else (n >= a or n < b)) }}
       then:
-      - action: '{{ svc | trim }}'
+      - action: recorder.get_history
         continue_on_error: true
         data:
-          title: "\U0001F4A7 Sluipverbruik vannacht"
-          message: '{{ bericht }}'
-    - action: input_datetime.set_datetime
-      target:
-        entity_id: '{{ trickle_mem_list[0] }}'
-      data:
-        datetime: '2000-01-01 00:00:00'
-    - stop: Sluipverbruik gemeld
+          entity_id: "{{ vol_list[0] }}"
+          start_time: "{{ now() - timedelta(hours=trickle_h | float(0)) }}"
+          end_time: "{{ now() }}"
+        response_variable: vol_hist
+      - variables:
+          vol_waarden: >-
+            {% set e = vol_list[0] %}
+            {% set k = 1000 if state_attr(e, 'unit_of_measurement') in ['m³', 'm3'] else 1 %}
+            {% set h = vol_hist.history[e] if vol_hist is defined and vol_hist.history is defined and e in vol_hist.history else [] %}
+            {{ h | map(attribute='state') | select('is_number') | map('float') | map('multiply', k) | list }}
+          oud_ts: "{{ state_attr(trickle_mem_list[0], 'timestamp') | float(0) }}"
+      - if:
+        - condition: template
+          value_template: >-
+            {{ vol_waarden | count > 0 and vol_waarden | min > trickle_thr | float(0)
+               and oud_ts < now().timestamp() - 72000 }}
+        then:
+        - action: input_datetime.set_datetime
+          target:
+            entity_id: "{{ trickle_mem_list[0] }}"
+          data:
+            timestamp: "{{ now().timestamp() }}"
+    - alias: Watermeter-controle
+      if:
+      - condition: template
+        value_template: "{{ meter_mem_list | count > 0 and dead_hours | float(0) > 0 }}"
+      then:
+      - variables:
+          f: "{{ states(flow_entity) }}"
+          meet_nu: "{{ f | is_number and f | float > 0 }}"
+          afwezig: "{{ away_list | map('states') | select('in', away_states) | list | count > 0 }}"
+          iemand_thuis: >-
+            {% set ns = namespace(home=false) %}
+            {% for e in presence_list %}{% set p = states(e) %}
+              {% if p in ['home', 'on'] or (p | is_number and p | float > 0) %}{% set ns.home = true %}{% endif %}
+            {% endfor %}
+            {{ presence_list | count == 0 or ns.home }}
+          meter_open: "{{ meter_alerts | reject('is_state', 'idle') | list }}"
+          meter_stil: "{{ meter_alerts | select('is_state', 'idle') | list }}"
+      - choose:
+        - alias: Er loopt nu water of niemand is thuis, de telling begint opnieuw
+          conditions:
+          - condition: template
+            value_template: "{{ meet_nu or afwezig }}"
+          sequence:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: "{{ meter_mem_list[0] }}"
+            data:
+              timestamp: "{{ now().timestamp() }}"
+          - if:
+            - condition: template
+              value_template: "{{ meet_nu and meter_open | count > 0 }}"
+            then:
+            - action: alert_redux.dismiss
+              continue_on_error: true
+              target:
+                entity_id: "{{ meter_open }}"
+        default:
+        - variables:
+            meter_ts: "{{ state_attr(meter_mem_list[0], 'timestamp') | float(0) }}"
+            stil_s: "{{ now().timestamp() - meter_ts | float(0) }}"
+            te_laat_s: "{{ now().timestamp() - meter_ts | float(0) - dead_hours | float(0) * 3600 }}"
+        - if:
+          - condition: template
+            value_template: "{{ meter_ts | float(0) > 0 and iemand_thuis and te_laat_s | float(0) >= 0 }}"
+          then:
+          - variables:
+              bericht: >-
+                Sinds {{ meter_ts | float(0) | timestamp_custom('%d-%m %H:%M') }}
+                ({{ (stil_s | float(0) / 3600) | round(0) | int }} uur) geen waterverbruik gemeten
+                (meter {{ states(flow_entity) }}). Controleer de watermeter: kapot, uit of geen verbinding?
+              melden: >-
+                {{ meter_stil | count > 0
+                   or (meter_alerts | count == 0 and te_laat_s | float(0) % 86400 < 3600) }}
+          - if:
+            - condition: template
+              value_template: "{{ meter_stil | count > 0 }}"
+            then:
+            - action: alert_redux.fire
+              continue_on_error: true
+              target:
+                entity_id: "{{ meter_stil }}"
+              data:
+                data:
+                  reden: meter
+                  bericht: "{{ bericht }}"
+          - if:
+            - condition: template
+              value_template: "{{ melden and svc | trim != '' }}"
+            then:
+            - action: "{{ svc | trim }}"
+              continue_on_error: true
+              data:
+                title: "{{ meter_title }}"
+                message: "{{ bericht }}"
+    - *verzoen
+    - stop: Uurcontrole klaar
   - conditions:
     - condition: trigger
       id: meter_gezien
@@ -671,50 +845,6 @@ actions:
       data:
         timestamp: '{{ now().timestamp() }}'
     - stop: Terug van afwezig, telling opnieuw
-  - conditions:
-    - condition: trigger
-      id: meter_check
-    sequence:
-    - variables:
-        meter_ts: '{{ state_attr(meter_mem_list[0], ''timestamp'') | float(0) }}'
-        stil_s: '{{ now().timestamp() - meter_ts | float(0) }}'
-        iemand_thuis: '{% set ns = namespace(home=false) %}{% for e in presence_list
-          %}{% set p = states(e) %}{% if p in [''home'', ''on''] or (p | is_number
-          and p | float > 0) %}{% set ns.home = true %}{% endif %}{% endfor %}{{
-          presence_list | count == 0 or ns.home }}'
-        afwezig: '{{ away_list | map(''states'') | select(''in'', away_states) | list
-          | count > 0 }}'
-    - condition: template
-      value_template: '{{ dead_hours | float(0) > 0 and meter_ts | float(0) > 0
-        and iemand_thuis and not afwezig and stil_s | float(0) >= dead_hours | float(0)
-        * 3600 and stil_s | float(0) < dead_hours | float(0) * 3600 + 3600 }}'
-    - variables:
-        bericht: Sinds {{ meter_ts | float(0) | timestamp_custom('%d-%m %H:%M') }}
-          ({{ (stil_s | float(0) / 3600) | round(0) | int }} uur) geen waterverbruik
-          gemeten (meter {{ states(flow_entity) }}). Controleer de watermeter
-          kapot, uit of geen verbinding?
-    - if:
-      - condition: template
-        value_template: '{{ meter_alerts | count > 0 }}'
-      then:
-      - action: alert_redux.fire
-        continue_on_error: true
-        target:
-          entity_id: '{{ meter_alerts }}'
-        data:
-          data:
-            reden: meter
-            bericht: '{{ bericht }}'
-    - if:
-      - condition: template
-        value_template: '{{ svc | trim != '''' }}'
-      then:
-      - action: '{{ svc | trim }}'
-        continue_on_error: true
-        data:
-          title: '{{ meter_title }}'
-          message: '{{ bericht }}'
-    - stop: Meterstoring gemeld
   - conditions:
     - condition: trigger
       id: zacht_aan
@@ -803,11 +933,10 @@ actions:
   - conditions:
     - condition: trigger
       id:
-      - sluip_gezien
       - sluip_melden
       - meter_gezien
       - afwezig_wissel
-      - meter_check
+      - controle
       - zacht_aan
       - zacht_uit
       - score_hoog
@@ -818,6 +947,7 @@ actions:
   - condition: template
     value_template: '{{ reden == '''' }}'
   then: &recheck
+  - *verzoen
   - choose:
     - conditions:
       - condition: template

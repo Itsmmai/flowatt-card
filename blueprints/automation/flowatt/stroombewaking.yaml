@@ -1,0 +1,559 @@
+blueprint:
+  name: Flowatt – Stroombewaking
+  description: >-
+    Vier controles op je stroomvoorziening, elk los aan te zetten en elk met een eigen Alert Redux-alert
+    (of een melding via een notify-dienst):
+
+
+    * **Stroomstoring**: het net valt weg (je omvormer of thuisaccu meldt "off grid"), of je slimme meter
+      levert al een tijd geen gegevens meer.
+
+    * **Thuisaccu bijna leeg**: de laadtoestand zakt onder een grens, eventueel alleen als de stroom op dat
+      moment duur is.
+
+    * **Sluipverbruik 's nachts**: het verbruik zakt in een nachtvenster (bv. 02:00–05:00) nergens onder een
+      grens. Gemeld aan het eind van het venster.
+
+    * **Opvallend verbruik**: het afgelopen uur verbruikte het huis veel meer dan normaal op dit uur van de
+      dag, en meer dan op dat uur in alle vergelijkingsdagen (standaard de afgelopen twee weken). Elk heel
+      uur gecontroleerd.
+
+
+    De controles lopen los van elkaar: een melding van de ene houdt een andere niet tegen. Een alert wordt
+    alleen afgevuurd als hij nog niet afgaat, en weer beëindigd zodra het voorbij is. Herinneringen,
+    bevestigen en snoozen regelt Alert Redux. Na een herstart of herladen wordt opnieuw gecontroleerd.
+    Sluipverbruik en opvallend verbruik gebruiken de statistieken van Home Assistant (de vermogenssensor
+    moet een state_class hebben, zoals vrijwel elke vermogenssensor). Hoort bij de Flowatt-kaart.
+  domain: automation
+  author: Itsmmai
+  source_url: https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/stroombewaking.yaml
+  homeassistant:
+    min_version: 2025.6.0
+  input:
+    outage_section:
+      name: Stroomstoring
+      icon: mdi:transmission-tower-off
+      collapsed: true
+      input:
+        grid_status_sensor:
+          name: Netstatus
+          description: >-
+            Optioneel. Een sensor die laat zien of je op het net zit, bv. de netstatus van je omvormer of
+            thuisaccu (Sigenergy: "Grid connection status").
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: [sensor, binary_sensor]
+        off_grid_states:
+          name: Toestanden "net weg"
+          description: Waarden van de netstatus die betekenen dat het net weg is.
+          default: [off_grid, off_grid_auto, off_grid_manual]
+          selector:
+            select:
+              multiple: true
+              custom_value: true
+              options: [off_grid, off_grid_auto, off_grid_manual, "off"]
+        stale_sensors:
+          name: Moet blijven verversen
+          description: >-
+            Optioneel. Sensoren die normaal steeds nieuwe waarden geven, bv. het actuele vermogen van je slimme
+            meter. Geven ze een tijd lang niets (of zijn ze onbeschikbaar), dan volgt een storingsmelding.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: sensor
+        stale_minutes:
+          name: Geen gegevens na
+          description: Zo lang zonder nieuwe waarde telt als storing. 0 = dit deel uit.
+          default: 15
+          selector:
+            number:
+              min: 0
+              max: 720
+              step: 1
+              unit_of_measurement: min
+              mode: box
+        outage_alerts:
+          name: Alert Redux-alert voor storing
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: alert_redux
+    battery_section:
+      name: Thuisaccu bijna leeg
+      icon: mdi:battery-alert-variant-outline
+      collapsed: true
+      input:
+        soc_sensor:
+          name: Laadtoestand
+          description: Sensor met de laadtoestand van de thuisaccu in procent.
+          default: []
+          selector:
+            entity:
+              multiple: false
+              filter:
+                - domain: sensor
+                  device_class: battery
+        soc_threshold:
+          name: Grens
+          description: Melding als de accu hieronder zakt. Weer voorbij als hij 5 procentpunt hoger is. 0 = deze controle uit.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+              mode: box
+        price_sensor:
+          name: Stroomprijs
+          description: Optioneel. Alleen melden als de stroomprijs op dat moment minstens de prijs hieronder is.
+          default: []
+          selector:
+            entity:
+              multiple: false
+              filter:
+                - domain: sensor
+        price_threshold:
+          name: Alleen vanaf prijs
+          description: In de eenheid van de prijssensor (bv. €/kWh). 0 = altijd melden.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 5
+              step: 0.01
+              mode: box
+        battery_alerts:
+          name: Alert Redux-alert voor de accu
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: alert_redux
+    night_section:
+      name: Sluipverbruik 's nachts
+      icon: mdi:power-sleep
+      collapsed: true
+      input:
+        night_power_sensor:
+          name: Vermogen
+          description: Het totale huisverbruik in W of kW (met statistieken).
+          default: []
+          selector:
+            entity:
+              multiple: false
+              filter:
+                - domain: sensor
+                  device_class: power
+        night_start:
+          name: Venster vanaf
+          default: "02:00:00"
+          selector:
+            time: {}
+        night_end:
+          name: Venster tot (en melden om)
+          default: "05:00:00"
+          selector:
+            time: {}
+        night_threshold:
+          name: Grens
+          description: >-
+            Melding als het verbruik in het hele venster nergens onder deze waarde kwam (het laagste
+            5-minutengemiddelde telt). 0 = deze controle uit. Tip: kijk wat je huis 's nachts minimaal
+            verbruikt en tel daar een flinke marge bij op.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 10000
+              step: 10
+              unit_of_measurement: W
+              mode: box
+        night_alerts:
+          name: Alert Redux-alert voor sluipverbruik
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: alert_redux
+    usage_section:
+      name: Opvallend verbruik
+      icon: mdi:chart-bell-curve-cumulative
+      collapsed: true
+      input:
+        usage_power_sensor:
+          name: Vermogen
+          description: Het totale huisverbruik in W of kW (met statistieken).
+          default: []
+          selector:
+            entity:
+              multiple: false
+              filter:
+                - domain: sensor
+                  device_class: power
+        usage_factor:
+          name: Keer zo hoog als normaal
+          description: >-
+            Melding als het afgelopen uur minstens zoveel keer hoger was dan normaal op dit uur (de mediaan van de
+            vergelijkingsdagen) én hoger dan op dat uur in al die dagen. 0 = deze controle uit.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 10
+              step: 0.1
+              mode: box
+        usage_min_extra:
+          name: En minstens zoveel meer
+          description: Het verschil moet ook minstens zo groot zijn, zodat een paar watt extra 's nachts geen melding geeft.
+          default: 1000
+          selector:
+            number:
+              min: 0
+              max: 20000
+              step: 50
+              unit_of_measurement: W
+              mode: box
+        usage_days:
+          name: Vergelijken met
+          description: Het aantal dagen terug waarvan het gemiddelde van hetzelfde uur "normaal" is.
+          default: 14
+          selector:
+            number:
+              min: 3
+              max: 60
+              step: 1
+              unit_of_measurement: dagen
+              mode: box
+        usage_pause_entities:
+          name: Overslaan als aan
+          description: Optioneel. Geen melding als één van deze in het afgelopen uur aan stond, bv. de laadpaal ("charging").
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: [input_boolean, switch, binary_sensor]
+        usage_alerts:
+          name: Alert Redux-alert voor opvallend verbruik
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: alert_redux
+    notify_section:
+      name: Melding
+      icon: mdi:bell-ring
+      collapsed: true
+      input:
+        notify_service:
+          name: Meldingsdienst
+          description: >-
+            Optioneel, naast of in plaats van Alert Redux: een notify-dienst (bv. notify.mobile_app_telefoon)
+            die een bericht krijgt als een controle afgaat. Leeg = alleen Alert Redux.
+          default: ""
+          selector:
+            text: {}
+        notify_title:
+          name: Titel
+          default: "⚡ Stroombewaking"
+          selector:
+            text: {}
+
+mode: parallel
+max: 10
+max_exceeded: silent
+
+trigger_variables:
+  grid_list: !input grid_status_sensor
+  off_states: !input off_grid_states
+  stale_list: !input stale_sensors
+  stale_min: !input stale_minutes
+  soc_entity: !input soc_sensor
+  soc_thr: !input soc_threshold
+  price_entity: !input price_sensor
+  price_thr: !input price_threshold
+
+triggers:
+  - trigger: template
+    id: storing_aan
+    value_template: >-
+      {% set ns = namespace(x=false) %}
+      {% for e in grid_list %}{% if states(e) in off_states %}{% set ns.x = true %}{% endif %}{% endfor %}
+      {% if stale_min | int(0) > 0 %}{% for e in stale_list %}
+        {% set st = states[e] %}
+        {% if st is none or st.state in ['unavailable', 'unknown']
+           or (now() - st.last_reported).total_seconds() > stale_min | int(0) * 60 %}{% set ns.x = true %}{% endif %}
+      {% endfor %}{% endif %}
+      {{ ns.x }}
+    for:
+      minutes: 1
+  - trigger: template
+    id: storing_uit
+    value_template: >-
+      {% set ns = namespace(x=false) %}
+      {% for e in grid_list %}{% if states(e) in off_states %}{% set ns.x = true %}{% endif %}{% endfor %}
+      {% if stale_min | int(0) > 0 %}{% for e in stale_list %}
+        {% set st = states[e] %}
+        {% if st is none or st.state in ['unavailable', 'unknown']
+           or (now() - st.last_reported).total_seconds() > stale_min | int(0) * 60 %}{% set ns.x = true %}{% endif %}
+      {% endfor %}{% endif %}
+      {{ not ns.x }}
+    for:
+      minutes: 2
+  - trigger: template
+    id: accu_aan
+    value_template: >-
+      {% set s = states(soc_entity) if soc_entity else 'x' %}
+      {% set p = states(price_entity) if price_entity else '0' %}
+      {{ soc_thr | float(0) > 0 and s | is_number and s | float < soc_thr | float(0)
+         and (price_thr | float(0) == 0 or (p | is_number and p | float >= price_thr | float(0))) }}
+    for:
+      minutes: 5
+  - trigger: template
+    id: accu_uit
+    value_template: >-
+      {% set s = states(soc_entity) if soc_entity else 'x' %}
+      {% set p = states(price_entity) if price_entity else '0' %}
+      {{ s | is_number and (s | float >= soc_thr | float(0) + 5
+         or (price_thr | float(0) > 0 and p | is_number and p | float < price_thr | float(0))) }}
+    for:
+      minutes: 5
+  - trigger: time
+    id: nacht
+    at: !input night_end
+  - trigger: time_pattern
+    id: uur
+    minutes: 15
+  - trigger: homeassistant
+    id: recheck
+    event: start
+  - trigger: event
+    id: recheck
+    event_type: automation_reloaded
+
+variables:
+  svc: !input notify_service
+  title: !input notify_title
+  outage_alerts: !input outage_alerts
+  battery_alerts: !input battery_alerts
+  night_alerts: !input night_alerts
+  usage_alerts: !input usage_alerts
+  night_entity: !input night_power_sensor
+  night_from: !input night_start
+  night_to: !input night_end
+  night_thr: !input night_threshold
+  usage_entity: !input usage_power_sensor
+  usage_fac: !input usage_factor
+  usage_extra: !input usage_min_extra
+  usage_n: !input usage_days
+  usage_pause: !input usage_pause_entities
+  # berichten voor storing en accu (ook gebruikt bij opnieuw controleren)
+  storing_nu: >-
+    {% set ns = namespace(x=false) %}
+    {% for e in grid_list %}{% if states(e) in off_states %}{% set ns.x = true %}{% endif %}{% endfor %}
+    {% if stale_min | int(0) > 0 %}{% for e in stale_list %}
+      {% set st = states[e] %}
+      {% if st is none or st.state in ['unavailable', 'unknown']
+         or (now() - st.last_reported).total_seconds() > stale_min | int(0) * 60 %}{% set ns.x = true %}{% endif %}
+    {% endfor %}{% endif %}
+    {{ ns.x }}
+  storing_bericht: >-
+    {% set ns = namespace(off=[], stale=[]) %}
+    {% for e in grid_list %}{% if states(e) in off_states %}{% set ns.off = ns.off + [state_attr(e, 'friendly_name') ~ ': ' ~ states(e)] %}{% endif %}{% endfor %}
+    {% if stale_min | int(0) > 0 %}{% for e in stale_list %}
+      {% set st = states[e] %}
+      {% if st is none or st.state in ['unavailable', 'unknown']
+         or (now() - st.last_reported).total_seconds() > stale_min | int(0) * 60 %}{% set ns.stale = ns.stale + [state_attr(e, 'friendly_name') or e] %}{% endif %}
+    {% endfor %}{% endif %}
+    {% if ns.off %}Het net is weggevallen ({{ ns.off | join(', ') }}).{% endif %}
+    {% if ns.stale %}Al {{ stale_min | int }} minuten geen gegevens van {{ ns.stale | join(', ') }}: stroomstoring, of de meter is offline.{% endif %}
+  accu_aan_nu: >-
+    {% set s = states(soc_entity) if soc_entity else 'x' %}
+    {% set p = states(price_entity) if price_entity else '0' %}
+    {{ soc_thr | float(0) > 0 and s | is_number and s | float < soc_thr | float(0)
+       and (price_thr | float(0) == 0 or (p | is_number and p | float >= price_thr | float(0))) }}
+  accu_uit_nu: >-
+    {% set s = states(soc_entity) if soc_entity else 'x' %}
+    {% set p = states(price_entity) if price_entity else '0' %}
+    {{ s | is_number and (s | float >= soc_thr | float(0) + 5
+       or (price_thr | float(0) > 0 and p | is_number and p | float < price_thr | float(0))) }}
+  accu_bericht: >-
+    {% set p = states(price_entity) if price_entity else '' %}
+    De thuisaccu is bijna leeg ({{ (states(soc_entity) if soc_entity else '0') | float(0) | round(0) | int }}%).
+    {%- if price_thr | float(0) > 0 and p | is_number %} De stroom is nu duur ({{ (p | float * 100) | round(0) | int }} ct/kWh).{% endif %}
+
+actions:
+  # 1. bepalen wat er te melden of te beëindigen is: een lijst van {check, actie, bericht}
+  - choose:
+      - conditions: "{{ trigger.id in ['storing_aan', 'storing_uit'] }}"
+        sequence:
+          - variables:
+              items: "{{ [{'check': 'storing', 'actie': 'aan' if trigger.id == 'storing_aan' else 'uit', 'bericht': storing_bericht | trim}] }}"
+      - conditions: "{{ trigger.id in ['accu_aan', 'accu_uit'] }}"
+        sequence:
+          - variables:
+              items: "{{ [{'check': 'accu', 'actie': 'aan' if trigger.id == 'accu_aan' else 'uit', 'bericht': accu_bericht | trim}] }}"
+      - conditions: "{{ trigger.id == 'recheck' }}"
+        sequence:
+          - variables:
+              items: >-
+                {% set ns = namespace(l=[]) %}
+                {% set ns.l = ns.l + [{'check': 'storing', 'actie': 'aan' if storing_nu else 'uit', 'bericht': storing_bericht | trim}] %}
+                {% if accu_aan_nu %}{% set ns.l = ns.l + [{'check': 'accu', 'actie': 'aan', 'bericht': accu_bericht | trim}] %}
+                {% elif accu_uit_nu %}{% set ns.l = ns.l + [{'check': 'accu', 'actie': 'uit', 'bericht': ''}] %}{% endif %}
+                {{ ns.l }}
+      - conditions: "{{ trigger.id == 'nacht' and night_entity != [] and night_entity | string != '' and night_thr | float(0) > 0 }}"
+        sequence:
+          # de laatste 5-minutenstatistiek wordt net na het eind van het venster berekend
+          - delay:
+              minutes: 2
+          - variables:
+              eind: "{{ today_at(night_to) }}"
+              begin: >-
+                {% set b = today_at(night_from) %}
+                {{ b if b < today_at(night_to) else b - timedelta(days=1) }}
+          - action: recorder.get_statistics
+            continue_on_error: true
+            data:
+              statistic_ids: ["{{ night_entity }}"]
+              start_time: "{{ begin }}"
+              end_time: "{{ eind }}"
+              period: 5minute
+              types: [mean]
+              units:
+                power: W
+            response_variable: stat
+          - variables:
+              items: >-
+                {% set rows = (stat.statistics[night_entity] if stat is defined and stat.statistics is defined and night_entity in stat.statistics else []) %}
+                {% set rf = namespace(l=[]) %}
+                {% for r in rows if (r.start | as_datetime) < (eind | as_datetime) %}{% set rf.l = rf.l + [r] %}{% endfor %}
+                {% set rows = rf.l %}
+                {% set gem = rows | selectattr('mean', 'defined') | map(attribute='mean') | select('number') | list %}
+                {% set verwacht = (((eind | as_datetime) - (begin | as_datetime)).total_seconds() / 300) | int %}
+                {% if verwacht < 1 or gem | count < verwacht * 0.9 %}{{ [] }}
+                {% else %}
+                  {% set laagst = gem | min %}
+                  {% set aan = laagst > night_thr | float(0) %}
+                  {{ [{'check': 'nacht', 'actie': 'aan' if aan else 'uit',
+                       'bericht': 'Sluipverbruik: tussen ' ~ (begin | as_datetime).strftime('%H:%M') ~ ' en ' ~ (eind | as_datetime).strftime('%H:%M')
+                         ~ ' zakte het verbruik nergens onder ' ~ (night_thr | int) ~ ' W. Het laagste 5-minutengemiddelde was ' ~ (laagst | round(0) | int) ~ ' W.'}] }}
+                {% endif %}
+      - conditions: "{{ trigger.id == 'uur' and usage_entity != [] and usage_entity | string != '' and usage_fac | float(0) > 0 }}"
+        sequence:
+          - variables:
+              uur_eind: "{{ now().replace(minute=0, second=0, microsecond=0) }}"
+              uur_begin: "{{ now().replace(minute=0, second=0, microsecond=0) - timedelta(hours=1) }}"
+          - action: recorder.get_statistics
+            continue_on_error: true
+            data:
+              statistic_ids: ["{{ usage_entity }}"]
+              start_time: "{{ (uur_begin | as_datetime) - timedelta(days=usage_n | int(14)) }}"
+              end_time: "{{ uur_eind }}"
+              period: hour
+              types: [mean]
+              units:
+                power: W
+            response_variable: stat
+          # stond een pauze-entiteit ergens in dat uur aan? (historie van precies dat uur)
+          - if:
+              - condition: template
+                value_template: "{{ usage_pause | count > 0 }}"
+            then:
+              - action: recorder.get_history
+                continue_on_error: true
+                data:
+                  entity_id: "{{ usage_pause }}"
+                  start_time: "{{ uur_begin }}"
+                  end_time: "{{ uur_eind }}"
+                response_variable: hist
+          - variables:
+              gepauzeerd: >-
+                {% set h = hist.history if hist is defined and hist.history is defined else {} %}
+                {% set ns = namespace(x=false) %}
+                {% for e in usage_pause %}
+                  {% if h[e] is defined and h[e] | selectattr('state', 'eq', 'on') | list | count > 0 %}{% set ns.x = true %}{% endif %}
+                {% endfor %}
+                {{ ns.x }}
+              items: >-
+                {% set k = 1 %}
+                {% set rows = (stat.statistics[usage_entity] if stat is defined and stat.statistics is defined and usage_entity in stat.statistics else []) %}
+                {% set b = uur_begin | as_datetime | as_local %}
+                {% set ns = namespace(nu=none, h=[]) %}
+                {% for r in rows %}{% if r.mean is number %}
+                  {% set t = r.start | as_datetime | as_local %}
+                  {% if t == b %}{% set ns.nu = r.mean * k %}
+                  {% elif t.hour == b.hour and t < b %}{% set ns.h = ns.h + [r.mean * k] %}{% endif %}
+                {% endif %}{% endfor %}
+                {% if gepauzeerd or ns.nu is none or ns.h | count < 3 %}{{ [] }}
+                {% else %}
+                  {% set srt = ns.h | sort %}
+                  {% set n = srt | count %}
+                  {% set mediaan = (srt[(n - 1) // 2] + srt[n // 2]) / 2 %}
+                  {% set hoogste = srt | max %}
+                  {% set aan = ns.nu > hoogste and ns.nu >= mediaan * usage_fac | float
+                     and ns.nu - mediaan >= usage_extra | float(0) %}
+                  {{ [{'check': 'uur', 'actie': 'aan' if aan else 'uit',
+                       'bericht': 'Opvallend verbruik: tussen ' ~ b.strftime('%H:%M') ~ ' en ' ~ (b + timedelta(hours=1)).strftime('%H:%M')
+                         ~ ' gebruikte het huis gemiddeld ' ~ ((ns.nu / 1000) | round(1) | string | replace('.', ',')) ~ ' kW. Normaal is dat om deze tijd '
+                         ~ ((mediaan / 1000) | round(1) | string | replace('.', ',')) ~ ' kW, en de afgelopen ' ~ n ~ ' dagen nooit meer dan '
+                         ~ ((hoogste / 1000) | round(1) | string | replace('.', ',')) ~ ' kW.'}] }}
+                {% endif %}
+    default:
+      - variables:
+          items: []
+
+  # 2. per controle: alert afvuren of beëindigen (alleen als dat nodig is), en eventueel een melding
+  - repeat:
+      for_each: "{{ items }}"
+      sequence:
+        - variables:
+            doel: >-
+              {{ {'storing': outage_alerts, 'accu': battery_alerts, 'nacht': night_alerts, 'uur': usage_alerts}[repeat.item.check] }}
+            stil: "{{ doel | select('is_state', 'idle') | list }}"
+            actief: "{{ doel | reject('is_state', 'idle') | list }}"
+        - if:
+            - condition: template
+              value_template: "{{ repeat.item.actie == 'aan' and repeat.item.bericht != '' }}"
+          then:
+            - if:
+                - condition: template
+                  value_template: "{{ stil | count > 0 }}"
+              then:
+                - action: alert_redux.fire
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ stil }}"
+                  data:
+                    data:
+                      reden: "{{ repeat.item.check }}"
+                      bericht: "{{ repeat.item.bericht }}"
+            - if:
+                - condition: template
+                  value_template: "{{ svc | trim != '' and (doel | count == 0 or stil | count > 0) }}"
+              then:
+                - action: "{{ svc | trim }}"
+                  continue_on_error: true
+                  data:
+                    title: "{{ title }}"
+                    message: "{{ repeat.item.bericht }}"
+          else:
+            - if:
+                - condition: template
+                  value_template: "{{ repeat.item.actie == 'uit' and actief | count > 0 }}"
+              then:
+                - action: alert_redux.dismiss
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ actief }}"

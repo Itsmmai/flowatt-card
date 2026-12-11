@@ -28,7 +28,7 @@ blueprint:
   author: Itsmmai
   source_url: https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/stroombewaking.yaml
   homeassistant:
-    min_version: 2025.4.0
+    min_version: 2025.6.0
   input:
     outage_section:
       name: Stroomstoring
@@ -293,7 +293,7 @@ triggers:
       {% if stale_min | int(0) > 0 %}{% for e in stale_list %}
         {% set st = states[e] %}
         {% if st is none or st.state in ['unavailable', 'unknown']
-           or (now() - st.last_updated).total_seconds() > stale_min | int(0) * 60 %}{% set ns.x = true %}{% endif %}
+           or (now() - st.last_reported).total_seconds() > stale_min | int(0) * 60 %}{% set ns.x = true %}{% endif %}
       {% endfor %}{% endif %}
       {{ ns.x }}
     for:
@@ -306,7 +306,7 @@ triggers:
       {% if stale_min | int(0) > 0 %}{% for e in stale_list %}
         {% set st = states[e] %}
         {% if st is none or st.state in ['unavailable', 'unknown']
-           or (now() - st.last_updated).total_seconds() > stale_min | int(0) * 60 %}{% set ns.x = true %}{% endif %}
+           or (now() - st.last_reported).total_seconds() > stale_min | int(0) * 60 %}{% set ns.x = true %}{% endif %}
       {% endfor %}{% endif %}
       {{ not ns.x }}
     for:
@@ -365,7 +365,7 @@ variables:
     {% if stale_min | int(0) > 0 %}{% for e in stale_list %}
       {% set st = states[e] %}
       {% if st is none or st.state in ['unavailable', 'unknown']
-         or (now() - st.last_updated).total_seconds() > stale_min | int(0) * 60 %}{% set ns.x = true %}{% endif %}
+         or (now() - st.last_reported).total_seconds() > stale_min | int(0) * 60 %}{% set ns.x = true %}{% endif %}
     {% endfor %}{% endif %}
     {{ ns.x }}
   storing_bericht: >-
@@ -374,7 +374,7 @@ variables:
     {% if stale_min | int(0) > 0 %}{% for e in stale_list %}
       {% set st = states[e] %}
       {% if st is none or st.state in ['unavailable', 'unknown']
-         or (now() - st.last_updated).total_seconds() > stale_min | int(0) * 60 %}{% set ns.stale = ns.stale + [state_attr(e, 'friendly_name') or e] %}{% endif %}
+         or (now() - st.last_reported).total_seconds() > stale_min | int(0) * 60 %}{% set ns.stale = ns.stale + [state_attr(e, 'friendly_name') or e] %}{% endif %}
     {% endfor %}{% endif %}
     {% if ns.off %}Het net is weggevallen ({{ ns.off | join(', ') }}).{% endif %}
     {% if ns.stale %}Al {{ stale_min | int }} minuten geen gegevens van {{ ns.stale | join(', ') }}: stroomstoring, of de meter is offline.{% endif %}
@@ -390,7 +390,7 @@ variables:
        or (price_thr | float(0) > 0 and p | is_number and p | float < price_thr | float(0))) }}
   accu_bericht: >-
     {% set p = states(price_entity) if price_entity else '' %}
-    De thuisaccu is bijna leeg ({{ states(soc_entity) | float(0) | round(0) | int }}%).
+    De thuisaccu is bijna leeg ({{ (states(soc_entity) if soc_entity else '0') | float(0) | round(0) | int }}%).
     {%- if price_thr | float(0) > 0 and p | is_number %} De stroom is nu duur ({{ (p | float * 100) | round(0) | int }} ct/kWh).{% endif %}
 
 actions:
@@ -415,6 +415,9 @@ actions:
                 {{ ns.l }}
       - conditions: "{{ trigger.id == 'nacht' and night_entity != [] and night_entity | string != '' and night_thr | float(0) > 0 }}"
         sequence:
+          # de laatste 5-minutenstatistiek wordt net na het eind van het venster berekend
+          - delay:
+              minutes: 2
           - variables:
               eind: "{{ today_at(night_to) }}"
               begin: >-
@@ -427,20 +430,22 @@ actions:
               start_time: "{{ begin }}"
               end_time: "{{ eind }}"
               period: 5minute
-              types: [min, mean]
+              types: [mean]
+              units:
+                power: W
             response_variable: stat
           - variables:
               items: >-
-                {% set k = 1000 if state_attr(night_entity, 'unit_of_measurement') == 'kW' else 1 %}
                 {% set rows = (stat.statistics[night_entity] if stat is defined and stat.statistics is defined and night_entity in stat.statistics else []) %}
-                {% set mins = rows | selectattr('min', 'defined') | map(attribute='min') | select('number') | list %}
-                {% if mins | count < 6 %}{{ [] }}
+                {% set gem = rows | selectattr('mean', 'defined') | map(attribute='mean') | select('number') | list %}
+                {% set verwacht = (((eind | as_datetime) - (begin | as_datetime)).total_seconds() / 300) | int %}
+                {% if verwacht < 1 or gem | count < verwacht * 0.9 %}{{ [] }}
                 {% else %}
-                  {% set laagst = (mins | min) * k %}
+                  {% set laagst = gem | min %}
                   {% set aan = laagst > night_thr | float(0) %}
                   {{ [{'check': 'nacht', 'actie': 'aan' if aan else 'uit',
                        'bericht': 'Sluipverbruik: tussen ' ~ (begin | as_datetime).strftime('%H:%M') ~ ' en ' ~ (eind | as_datetime).strftime('%H:%M')
-                         ~ ' zakte het verbruik nergens onder ' ~ (night_thr | int) ~ ' W. Het laagste was ' ~ (laagst | round(0) | int) ~ ' W.'}] }}
+                         ~ ' zakte het verbruik nergens onder ' ~ (night_thr | int) ~ ' W. Het laagste 5-minutengemiddelde was ' ~ (laagst | round(0) | int) ~ ' W.'}] }}
                 {% endif %}
       - conditions: "{{ trigger.id == 'uur' and usage_entity != [] and usage_entity | string != '' and usage_fac | float(0) > 0 }}"
         sequence:
@@ -455,18 +460,33 @@ actions:
               end_time: "{{ uur_eind }}"
               period: hour
               types: [mean]
+              units:
+                power: W
             response_variable: stat
+          # stond een pauze-entiteit ergens in dat uur aan? (historie van precies dat uur)
+          - if:
+              - condition: template
+                value_template: "{{ usage_pause | count > 0 }}"
+            then:
+              - action: recorder.get_history
+                continue_on_error: true
+                data:
+                  entity_id: "{{ usage_pause }}"
+                  start_time: "{{ uur_begin }}"
+                  end_time: "{{ uur_eind }}"
+                response_variable: hist
           - variables:
               gepauzeerd: >-
+                {% set h = hist.history if hist is defined and hist.history is defined else {} %}
                 {% set ns = namespace(x=false) %}
                 {% for e in usage_pause %}
-                  {% if is_state(e, 'on') or (states[e] is not none and states[e].last_changed > (uur_begin | as_datetime) and states[e].state == 'off') %}{% set ns.x = true %}{% endif %}
+                  {% if h[e] is defined and h[e] | selectattr('state', 'eq', 'on') | list | count > 0 %}{% set ns.x = true %}{% endif %}
                 {% endfor %}
                 {{ ns.x }}
               items: >-
-                {% set k = 1000 if state_attr(usage_entity, 'unit_of_measurement') == 'kW' else 1 %}
+                {% set k = 1 %}
                 {% set rows = (stat.statistics[usage_entity] if stat is defined and stat.statistics is defined and usage_entity in stat.statistics else []) %}
-                {% set b = uur_begin | as_datetime %}
+                {% set b = uur_begin | as_datetime | as_local %}
                 {% set ns = namespace(nu=none, h=[]) %}
                 {% for r in rows %}{% if r.mean is number %}
                   {% set t = r.start | as_datetime | as_local %}

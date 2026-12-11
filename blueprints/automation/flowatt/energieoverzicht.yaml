@@ -21,7 +21,7 @@ blueprint:
   author: Itsmmai
   source_url: https://github.com/Itsmmai/flowatt-card/blob/main/blueprints/automation/flowatt/energieoverzicht.yaml
   homeassistant:
-    min_version: 2025.4.0
+    min_version: 2025.6.0
   input:
     when_section:
       name: Wanneer
@@ -239,17 +239,17 @@ actions:
               {% else %}{{ today_at() - timedelta(days=now().weekday()) }}{% endif %}
         - variables:
             begin: >-
-              {% set e = eind | as_datetime %}
+              {% set e = eind | as_datetime | as_local %}
               {% if periode == 'maand' %}{{ (e - timedelta(days=1)).replace(day=1) }}{% else %}{{ e - timedelta(days=7) }}{% endif %}
         - variables:
             v_begin: >-
-              {% set b = begin | as_datetime %}
+              {% set b = begin | as_datetime | as_local %}
               {% if periode == 'maand' %}{{ (b - timedelta(days=1)).replace(day=1) }}{% else %}{{ b - timedelta(days=7) }}{% endif %}
             j_begin: >-
-              {% set b = begin | as_datetime %}
+              {% set b = begin | as_datetime | as_local %}
               {% if periode == 'maand' %}{{ b.replace(year=b.year - 1) }}{% else %}{{ b - timedelta(days=364) }}{% endif %}
             j_eind: >-
-              {% set e = eind | as_datetime %}
+              {% set e = eind | as_datetime | as_local %}
               {% if periode == 'maand' %}{{ e.replace(year=e.year - 1) }}{% else %}{{ e - timedelta(days=364) }}{% endif %}
         - action: recorder.get_statistics
           continue_on_error: true
@@ -262,6 +262,7 @@ actions:
             units:
               energy: kWh
               volume: m³
+              temperature: °C
           response_variable: s_nu
         - action: recorder.get_statistics
           continue_on_error: true
@@ -274,6 +275,7 @@ actions:
             units:
               energy: kWh
               volume: m³
+              temperature: °C
           response_variable: s_vorig
         - if:
             - condition: template
@@ -290,6 +292,7 @@ actions:
                 units:
                   energy: kWh
                   volume: m³
+                  temperature: °C
               response_variable: s_jaar
         # totalen per periode; none = te weinig gegevens
         - variables:
@@ -301,7 +304,7 @@ actions:
               {% set out = namespace(l=[]) %}
               {% for v in vensters %}
                 {% set st = v[0].statistics if v[0] is mapping and v[0].statistics is defined else {} %}
-                {% set dagen = ((v[2] | as_datetime) - (v[1] | as_datetime)).days %}
+                {% set dagen = (((v[2] | as_datetime) - (v[1] | as_datetime)).total_seconds() / 86400) | round(0) %}
                 {% set ns = namespace(p=[]) %}
                 {% for k, e in ids.items() %}
                   {% set rows = st[e] if e and e in st else [] %}
@@ -316,8 +319,12 @@ actions:
                   {% endif %}
                 {% endfor %}
                 {% set d = dict(ns.p) %}
-                {% set kosten = [d.k_imp, d.k_gas, d.k_water] | select('number') | list %}
-                {% set kost = (kosten | sum) - (d.k_exp if d.k_exp is number else 0) if kosten | count > 0 else none %}
+                {% set cn = namespace(ok=true, n=0) %}
+                {% for k in ['k_imp', 'k_exp', 'k_gas', 'k_water'] if ids[k] %}
+                  {% set cn.n = cn.n + 1 %}{% if d[k] is not number %}{% set cn.ok = false %}{% endif %}
+                {% endfor %}
+                {% set compleet = cn.n > 0 and cn.ok %}
+                {% set kost = ((d.k_imp or 0) + (d.k_gas or 0) + (d.k_water or 0) - (d.k_exp or 0)) if compleet else none %}
                 {% set gpg = d.gas / d.gd if d.gas is number and d.gd is number and d.gd > 0 else none %}
                 {% set out.l = out.l + [dict(d, kost=kost, gpg=gpg)] %}
               {% endfor %}
@@ -333,7 +340,8 @@ actions:
               {% if nu.imp is number %}{% set r.l = r.l + ['⚡ Van het net: ' ~ g(nu.imp, 0) ~ ' kWh' ~ cmp('imp')] %}{% endif %}
               {% if nu.exp is number %}{% set r.l = r.l + ['↩️ Teruggeleverd: ' ~ g(nu.exp, 0) ~ ' kWh' ~ cmp('exp')] %}{% endif %}
               {% if nu.pv is number %}{% set r.l = r.l + ['☀️ Zon: ' ~ g(nu.pv, 0) ~ ' kWh' ~ cmp('pv')] %}{% endif %}
-              {% if nu.acc_in is number or nu.acc_uit is number %}{% set r.l = r.l + ['🔋 Accu: ' ~ g(nu.acc_in or 0, 0) ~ ' kWh geladen, ' ~ g(nu.acc_uit or 0, 0) ~ ' kWh ontladen'] %}{% endif %}
+              {% if nu.acc_in is number %}{% set r.l = r.l + ['🔋 Accu geladen: ' ~ g(nu.acc_in, 0) ~ ' kWh' ~ cmp('acc_in')] %}{% endif %}
+              {% if nu.acc_uit is number %}{% set r.l = r.l + ['🔋 Accu ontladen: ' ~ g(nu.acc_uit, 0) ~ ' kWh' ~ cmp('acc_uit')] %}{% endif %}
               {% if nu.gas is number %}{% set r.l = r.l + ['🔥 Gas: ' ~ g(nu.gas, 1) ~ ' m³' ~ cmp('gas')] %}{% endif %}
               {% if nu.gpg is number %}{% set r.l = r.l + ['🌡️ Per graaddag: ' ~ g(nu.gpg, 2) ~ ' m³ (' ~ g(nu.gd, 0) ~ ' graaddagen)' ~ cmp('gpg')] %}{% endif %}
               {% if nu.water is number %}{% set r.l = r.l + ['💧 Water: ' ~ g(nu.water * 1000, 0) ~ ' liter' ~ cmp('water')] %}{% endif %}
@@ -347,8 +355,8 @@ actions:
               {% endif %}
               {{ r.l | join('\n') if r.l else 'Geen gegevens gevonden voor deze periode.' }}
             kop: >-
-              {% set b = begin | as_datetime %}
-              {% set e = (eind | as_datetime) - timedelta(days=1) %}
+              {% set b = begin | as_datetime | as_local %}
+              {% set e = (eind | as_datetime | as_local) - timedelta(days=1) %}
               {% set mnd = ['januari','februari','maart','april','mei','juni','juli','augustus','september','oktober','november','december'] %}
               {% if periode == 'maand' %}{{ mnd[b.month - 1] | capitalize }} {{ b.year }}
               {% else %}Week {{ b.isocalendar()[1] }} ({{ b.day }} {{ mnd[b.month - 1][:3] }} – {{ e.day }} {{ mnd[e.month - 1][:3] }}){% endif %}

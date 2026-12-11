@@ -307,7 +307,11 @@ actions:
                 {% set dagen = (((v[2] | as_datetime) - (v[1] | as_datetime)).total_seconds() / 86400) | round(0) %}
                 {% set ns = namespace(p=[]) %}
                 {% for k, e in ids.items() %}
-                  {% set rows = st[e] if e and e in st else [] %}
+                  {# get_statistics geeft ook de rij die óp de eindtijd begint: die hoort bij de volgende periode #}
+                  {% set grens = v[2] | as_datetime %}
+                  {% set rf = namespace(l=[]) %}
+                  {% for r in (st[e] if e and e in st else []) if (r.start | as_datetime) < grens %}{% set rf.l = rf.l + [r] %}{% endfor %}
+                  {% set rows = rf.l %}
                   {% if k == 'temp' %}
                     {% set means = rows | selectattr('mean', 'defined') | map(attribute='mean') | select('number') | list %}
                     {% set gd = namespace(v=0) %}

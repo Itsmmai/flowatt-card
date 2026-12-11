@@ -437,6 +437,9 @@ actions:
           - variables:
               items: >-
                 {% set rows = (stat.statistics[night_entity] if stat is defined and stat.statistics is defined and night_entity in stat.statistics else []) %}
+                {% set rf = namespace(l=[]) %}
+                {% for r in rows if (r.start | as_datetime) < (eind | as_datetime) %}{% set rf.l = rf.l + [r] %}{% endfor %}
+                {% set rows = rf.l %}
                 {% set gem = rows | selectattr('mean', 'defined') | map(attribute='mean') | select('number') | list %}
                 {% set verwacht = (((eind | as_datetime) - (begin | as_datetime)).total_seconds() / 300) | int %}
                 {% if verwacht < 1 or gem | count < verwacht * 0.9 %}{{ [] }}

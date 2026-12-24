@@ -37,7 +37,7 @@ const FW_DEFAULTS = {
   // de losse sensoren hieronder zijn alleen terugval, of met today_from_sensors: true
   today_from_sensors: false,
   grid_import_today: null, grid_export_today: null, power_cost_today: null,
-  power_balance_today: null, gas_today: null, gas_price: null,
+  power_balance_today: null, gas_today: null, gas_price: null, gas_price_tomorrow: null,
   standby_power: null, consumers_max: 30, consumers: [],
   // water
   water_today: null, water_flow: null, water_price: null, water_stat: null,
@@ -404,6 +404,10 @@ class FlowattCard extends HTMLElement {
           <h2><ha-icon icon="mdi:fire"></ha-icon>Gasverbruik
             <span class="tabs" data-tabs="gasrange"><button data-day="7" class="on">7 dagen</button><button data-day="30">30 dagen</button></span></h2>
           <div class="bigprice" data-more="gas_today"><b id="gasnow">–</b><span>m³ vandaag</span><small id="gasnowsub"></small></div>
+          ${c.gas_price_tomorrow ? `<div class="gas-next" id="gasnext">
+            <div><small>Gasprijs nu</small><b id="gaspricecurrent">–</b></div>
+            <div><small>Morgen vanaf 06:00</small><b id="gaspricenext">–</b><small id="gaspricesource">Nog niet bekend</small></div>
+          </div>` : ""}
           <div class="chart tall" id="gaschart"></div>
           <div class="axis" id="gasaxis"></div>
           <div class="legend"><span><i class="c-gas"></i>Verbruik</span>
@@ -645,6 +649,7 @@ class FlowattCard extends HTMLElement {
     if (this._$("#pricechart")) this._renderPrices();
     if (this._config.heat_advice) this._renderHeat();
     if (this._$("#solarchart")) this._renderSolar();
+    if (this._$("#gasnext")) this._renderGasNext();
     if (this._$("#gaschart")) this._renderGas();
     if (this._$("#ulist")) this._renderUse();
     if (this._$("#waterchart")) this._renderWater();
@@ -979,6 +984,41 @@ class FlowattCard extends HTMLElement {
       this._gasKey = null;
       this._update();
     } catch (e) { /* geen statistieken */ }
+  }
+
+  _renderGasNext() {
+    const c = this._config, current = this._num(c.gas_price);
+    let next = this._num(c.gas_price_tomorrow), source = next === null ? "Nog niet bekend" : "Geschat";
+    // Vergelijk kalenderdagen in de HA-tijdzone; alleen de echte gasdag vanaf 06:00 telt.
+    const options = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+    const tz = this._hass?.config?.time_zone;
+    let fmt;
+    try { fmt = new Intl.DateTimeFormat("en-CA", { ...options, ...(tz ? { timeZone: tz } : {}) }); }
+    catch { fmt = new Intl.DateTimeFormat("en-CA", options); }
+    const parts = (date) => Object.fromEntries(fmt.formatToParts(date).map(({ type, value }) => [type, value]));
+    const today = parts(new Date());
+    const tomorrow = new Date(Date.UTC(+today.year, +today.month - 1, +today.day + 1)).toISOString().slice(0, 10);
+    const prices = this._st(c.gas_price)?.attributes?.prices;
+    if (Array.isArray(prices)) {
+      for (const p of prices) {
+        const from = new Date(p?.from ?? p?.start ?? ""), till = new Date(p?.till ?? p?.end ?? "");
+        const raw = p?.price ?? p?.value, price = raw === "" || raw == null ? NaN : Number(raw);
+        if (!Number.isFinite(+from) || !Number.isFinite(+till) || till <= from || !Number.isFinite(price)) continue;
+        const t = parts(from);
+        if (`${t.year}-${t.month}-${t.day}` === tomorrow && t.hour === "06" && t.minute === "00") {
+          next = price; source = "Definitief"; break;
+        }
+      }
+    }
+    const show = (v) => v === null ? "–" : `€ ${nl(v, 3)}/m³`;
+    this._set("#gaspricecurrent", show(current));
+    this._set("#gaspricenext", show(next));
+    const delta = next !== null && current !== null ? next - current : null;
+    const value = this._$("#gaspricenext");
+    value.classList.toggle("cheaper", delta !== null && delta < -0.0005);
+    value.classList.toggle("dearer", delta !== null && delta > 0.0005);
+    const diff = delta === null ? "" : Math.abs(delta) < 0.0005 ? " · gelijk" : ` · ${delta < 0 ? "−" : "+"}${nl(Math.abs(delta) * 100, 1)} ct`;
+    this._set("#gaspricesource", source + diff);
   }
 
   _renderGas() {
@@ -1937,6 +1977,11 @@ small { color:var(--mut); font-size:12px; }
 .bigprice b { font-size:26px; }
 .bigprice span { color:var(--mut); font-size:13px; }
 .bigprice small { margin-left:auto; }
+.gas-next { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:4px 0 10px; }
+.gas-next > div { background:var(--surface); border:1px solid var(--line); border-radius:10px; min-width:0; padding:7px 10px; display:flex; flex-direction:column; gap:3px; }
+.gas-next small { color:var(--mut); font-size:11px; }
+.gas-next b { font-size:16px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.gas-next b.cheaper { color:var(--green); } .gas-next b.dearer { color:var(--red); }
 .b-norm { fill:var(--slate); opacity:.75; } .b-sun { fill:var(--yellow); } .b-cheap { fill:var(--teal); } .b-both { fill:var(--purple); } .b-now { fill:var(--strong); }
 .legend { display:flex; gap:14px; font-size:12px; color:var(--mut); margin-top:8px; flex-wrap:wrap; }
 .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
@@ -2199,7 +2244,7 @@ const FW_ENTITY_GROUPS = [
     ["water_price", "Waterprijs", FW_S], ["water_stat", "Watermeter (met statistiek)", FW_S],
   ]],
   ["gas", "Gas", [
-    ["gas_stat", "Gasmeter (met statistiek)", FW_S], ["gas_today", "Gas vandaag", FW_S], ["gas_price", "Gasprijs", FW_S], ["outside_temp", "Buitentemperatuur", FW_S],
+    ["gas_stat", "Gasmeter (met statistiek)", FW_S], ["gas_today", "Gas vandaag", FW_S], ["gas_price", "Gasprijs", FW_S], ["gas_price_tomorrow", "Geschatte gasprijs morgen (all-in)", FW_S], ["outside_temp", "Buitentemperatuur", FW_S],
   ]],
 ];
 const fwEsc = (t) => String(t ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));

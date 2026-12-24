@@ -173,6 +173,38 @@ for (const [naam, grid] of [
     inp.value = "3,4"; inp.dispatchEvent(new Event("change"));
     if (got?.cop_at_5 !== 3.4) throw new Error(`COP niet als getal opgeslagen: ${got?.cop_at_5}`);
     console.log("ok   editor verwarmingsadvies"); } catch (e) { fail++; console.log(`FOUT editor verwarmingsadvies: ${e.message}`); } }
+// Gasprijs morgen: zonder optie geen blok, bij schatting en bij definitieve
+// dagprijs correct label/verschil, oude gasdag telt niet als morgen.
+{
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate()+1); tomorrow.setHours(6,0,0,0);
+  const old = new Date(tomorrow); old.setDate(old.getDate()-1);
+  const slot = (from, price) => ({from:from.toISOString(), till:new Date(+from+3600000).toISOString(), price});
+  for (const [label, forecast, slots, expected, cls, enabled] of [
+    ["uit", "1.4", [], "", "", false],
+    ["wacht", "unavailable", [slot(old, 1.6)], "Nog niet bekend", "", true],
+    ["schatting", "1.4", [slot(old, 1.6)], "Geschat", "cheaper", true],
+    ["definitief", "1.4", [slot(tomorrow, 1.7)], "Definitief", "dearer", true],
+    ["definitief zonder schatting", "unavailable", [slot(tomorrow, 1.5)], "Definitief", "", true],
+  ]) {
+    const h = {...hass, states:{...states, "sensor.gp":{state:"1.5",attributes:{prices:slots}}, "sensor.pred":{state:forecast,attributes:{}}}};
+    const el = document.createElement("flowatt-gas-card"); document.body.appendChild(el);
+    try {
+      el.setConfig({gas_price:"sensor.gp", ...(enabled ? {gas_price_tomorrow:"sensor.pred"} : {})}); el.hass=h; await wait(60);
+      const box = el.shadowRoot.querySelector("#gasnext");
+      if (!!box !== enabled) throw new Error("blok zichtbaar/onzichtbaar onjuist");
+      if (enabled) {
+        const source = el.shadowRoot.querySelector("#gaspricesource").textContent;
+        const val = el.shadowRoot.querySelector("#gaspricenext");
+        if (!source.startsWith(expected)) throw new Error("bron " + source);
+        if (cls && !val.classList.contains(cls)) throw new Error("kleur ontbreekt");
+        if (label === "definitief" && !val.textContent.includes("1,700")) throw new Error("definitieve prijs niet gebruikt: " + val.textContent);
+        if (label === "wacht" && val.textContent !== "–") throw new Error("verouderde prijs getoond");
+      }
+      console.log("ok   gasprijs morgen " + label);
+    } catch (e) { fail++; console.log("FOUT gasprijs morgen " + label + ": " + e.message); }
+  }
+}
+
 await wait(300);
 if (errs.length) { fail += errs.length; console.log("async fouten:", errs.slice(0, 5)); }
 console.log(fail ? `${fail} fout(en)` : "alles ok");

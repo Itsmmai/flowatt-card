@@ -194,10 +194,11 @@ for (const [naam, grid] of [
       const box = el.shadowRoot.querySelector("#gasnext");
       if (!!box !== enabled) throw new Error("blok zichtbaar/onzichtbaar onjuist");
       if (enabled) {
-        const source = el.shadowRoot.querySelector("#gaspricesource").textContent;
+        const source = box.title;
         const val = el.shadowRoot.querySelector("#gaspricenext");
         if (!source.startsWith(expected)) throw new Error("bron " + source);
-        if (cls && !val.classList.contains(cls)) throw new Error("kleur ontbreekt");
+        if (cls && (!val.classList.contains(cls) || !el.shadowRoot.querySelector("#gaspricediff").classList.contains(cls))) throw new Error("kleur ontbreekt");
+        if (label === "schatting" && (el.shadowRoot.querySelector("#gaspricediff").textContent !== "−10 ct" || !el.shadowRoot.querySelector("#gasnextlabel").textContent.endsWith("geschat"))) throw new Error("inline verschil of schatlabel ontbreekt");
         if (label === "definitief" && !val.textContent.includes("1,700")) throw new Error("definitieve prijs niet gebruikt: " + val.textContent);
         if (label === "wacht" && val.textContent !== "–") throw new Error("verouderde prijs getoond");
       }
@@ -217,7 +218,7 @@ for (const [naam, grid] of [
   try {
     el.setConfig({gas_price:"sensor.gp",gas_price_tomorrow:"sensor.pred"}); el.hass=h; await wait(60);
     const t = (id) => el.shadowRoot.querySelector(id)?.textContent;
-    if (t("#gasnextlabel") !== "Vandaag vanaf 06:00" || !t("#gaspricesource").startsWith("Definitief") || !t("#gaspricenext").includes("1,557"))
+    if (t("#gasnextlabel") !== "Vandaag vanaf 06:00" || el.shadowRoot.querySelector("#gasnext").title !== "Definitief" || !t("#gaspricenext").includes("1,557") || t("#gaspricediff") !== "−2 ct")
       throw new Error("verkeerde gasdag na middernacht");
     console.log("ok   gasprijs na middernacht");
   } catch(e) { fail++; console.log("FOUT gasprijs na middernacht: " + e.message); }

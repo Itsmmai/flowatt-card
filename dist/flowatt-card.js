@@ -406,7 +406,7 @@ class FlowattCard extends HTMLElement {
           <div class="bigprice" data-more="gas_today"><b id="gasnow">–</b><span>m³ vandaag</span><small id="gasnowsub"></small></div>
           ${c.gas_price_tomorrow ? `<div class="gas-next" id="gasnext">
             <div><small>Gasprijs nu</small><b id="gaspricecurrent">–</b></div>
-            <div><small id="gasnextlabel">Morgen vanaf 06:00</small><b id="gaspricenext">–</b><small id="gaspricesource">Nog niet bekend</small></div>
+            <div><small id="gasnextlabel">Morgen vanaf 06:00</small><div class="gas-price-inline"><b id="gaspricenext">–</b><span id="gaspricediff"></span></div></div>
           </div>` : ""}
           <div class="chart tall" id="gaschart"></div>
           <div class="axis" id="gasaxis"></div>
@@ -999,7 +999,7 @@ class FlowattCard extends HTMLElement {
     const today = parts(new Date());
     const beforeSix = Number(today.hour) < 6;
     const nextGasDay = new Date(Date.UTC(+today.year, +today.month - 1, +today.day + (beforeSix ? 0 : 1))).toISOString().slice(0, 10);
-    this._set("#gasnextlabel", beforeSix ? "Vandaag vanaf 06:00" : "Morgen vanaf 06:00");
+    const dateLabel = beforeSix ? "Vandaag vanaf 06:00" : "Morgen vanaf 06:00";
     const prices = this._st(c.gas_price)?.attributes?.prices;
     if (Array.isArray(prices)) {
       for (const p of prices) {
@@ -1019,8 +1019,14 @@ class FlowattCard extends HTMLElement {
     const value = this._$("#gaspricenext");
     value.classList.toggle("cheaper", delta !== null && delta < -0.0005);
     value.classList.toggle("dearer", delta !== null && delta > 0.0005);
-    const diff = delta === null ? "" : Math.abs(delta) < 0.0005 ? " · gelijk" : ` · ${delta < 0 ? "−" : "+"}${nl(Math.abs(delta) * 100, 1)} ct`;
-    this._set("#gaspricesource", source + diff);
+    const cents = delta === null ? null : Math.abs(delta) * 100;
+    const diff = cents === null ? "" : cents < 0.05 ? "gelijk" : `${delta < 0 ? "−" : "+"}${nl(cents, cents < 0.5 ? 1 : 0)} ct`;
+    const change = this._$("#gaspricediff");
+    this._set("#gaspricediff", diff);
+    change.classList.toggle("cheaper", delta !== null && delta < -0.0005);
+    change.classList.toggle("dearer", delta !== null && delta > 0.0005);
+    this._set("#gasnextlabel", dateLabel + (source === "Geschat" ? " · geschat" : ""));
+    this._$("#gasnext").title = source;
   }
 
   _renderGas() {
@@ -1983,7 +1989,11 @@ small { color:var(--mut); font-size:12px; }
 .gas-next > div { background:var(--surface); border:1px solid var(--line); border-radius:10px; min-width:0; padding:7px 10px; display:flex; flex-direction:column; gap:3px; }
 .gas-next small { color:var(--mut); font-size:11px; }
 .gas-next b { font-size:16px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-.gas-next b.cheaper { color:var(--green); } .gas-next b.dearer { color:var(--red); }
+.gas-price-inline { display:flex; align-items:baseline; gap:5px; flex-wrap:wrap; }
+.gas-price-inline b { white-space:nowrap; }
+#gaspricediff { font-size:12px; font-weight:600; white-space:nowrap; color:var(--mut); }
+.gas-next b.cheaper, #gaspricediff.cheaper { color:var(--green); }
+.gas-next b.dearer, #gaspricediff.dearer { color:var(--red); }
 .b-norm { fill:var(--slate); opacity:.75; } .b-sun { fill:var(--yellow); } .b-cheap { fill:var(--teal); } .b-both { fill:var(--purple); } .b-now { fill:var(--strong); }
 .legend { display:flex; gap:14px; font-size:12px; color:var(--mut); margin-top:8px; flex-wrap:wrap; }
 .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:-1px; }

@@ -163,7 +163,7 @@ De sensoren hieronder zijn alleen nog terugval (als iets niet in je Energie-inst
 
 `grid_import_today`, `grid_export_today`, `power_cost_today`, `power_balance_today`, `gas_today`, `gas_price`, `gas_stat` (gasmeter met statistiek), `outside_temp`, `water_today` (m³), `water_flow` (L/min), `water_price`, `water_stat` (watermeter met statistiek).
 
-Optioneel: `gas_price_tomorrow` is een sensor met de geschatte all-in gasprijs in €/m³ voor morgen 06:00. De sensor moet zelf alleen actuele voorspellingen leveren. Het gasblok toont de huidige prijs, de schatting en het verschil; als `gas_price` een geldig prijsinterval vanaf morgen 06:00 bevat, wordt die definitieve prijs getoond. Zonder deze optie blijft het gasblok ongewijzigd.
+Optioneel: `gas_price_tomorrow` is een sensor met de geschatte all-in gasprijs in €/m³ voor morgen 06:00. De sensor moet zelf alleen actuele voorspellingen leveren. Het gasblok toont de huidige prijs, de schatting en het verschil; als `gas_price` een geldig prijsinterval vanaf morgen 06:00 bevat, wordt die definitieve prijs getoond. Zonder deze optie blijft het gasblok ongewijzigd. Tussen middernacht en 06:00 blijft de eerstvolgende gasprijs zichtbaar met het label Vandaag vanaf 06:00.
 
 ### Verwarmingsadvies: gas of airco?
 Met `heat_advice: true` staat er in de kop een icoon dat laat zien of verwarmen met gas (cv-ketel) of met de warmtepomp/airco nu goedkoper is. Tik erop voor een popup met de vergelijking voor **nu**, de **komende 4 uur**, de **komende 12 uur** en de **komende 24 uur** (zolang de prijzen voor morgen nog niet bekend zijn: de **rest van vandaag**), telkens met hoe zeker dat is. Wisselt het binnen een periode, dan staat er *Wisselen* met de verdeling.

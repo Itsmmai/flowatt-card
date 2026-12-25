@@ -176,6 +176,7 @@ for (const [naam, grid] of [
 // Gasprijs morgen: zonder optie geen blok, bij schatting en bij definitieve
 // dagprijs correct label/verschil, oude gasdag telt niet als morgen.
 {
+  const restore = freezeClock(14, 30);
   const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate()+1); tomorrow.setHours(6,0,0,0);
   const old = new Date(tomorrow); old.setDate(old.getDate()-1);
   const slot = (from, price) => ({from:from.toISOString(), till:new Date(+from+3600000).toISOString(), price});
@@ -203,8 +204,25 @@ for (const [naam, grid] of [
       console.log("ok   gasprijs morgen " + label);
     } catch (e) { fail++; console.log("FOUT gasprijs morgen " + label + ": " + e.message); }
   }
+  restore();
 }
-
+{
+  const restore = freezeClock(1, 0);
+  const next = new Date(); next.setHours(6,0,0,0);
+  const h = {...hass, states:{...states,
+    "sensor.gp":{state:"1.578",attributes:{prices:[{from:next.toISOString(), till:new Date(+next+3600000).toISOString(), price:1.557}]}},
+    "sensor.pred":{state:"1.55698",attributes:{}}
+  }};
+  const el = document.createElement("flowatt-gas-card"); document.body.appendChild(el);
+  try {
+    el.setConfig({gas_price:"sensor.gp",gas_price_tomorrow:"sensor.pred"}); el.hass=h; await wait(60);
+    const t = (id) => el.shadowRoot.querySelector(id)?.textContent;
+    if (t("#gasnextlabel") !== "Vandaag vanaf 06:00" || !t("#gaspricesource").startsWith("Definitief") || !t("#gaspricenext").includes("1,557"))
+      throw new Error("verkeerde gasdag na middernacht");
+    console.log("ok   gasprijs na middernacht");
+  } catch(e) { fail++; console.log("FOUT gasprijs na middernacht: " + e.message); }
+  finally { restore(); }
+}
 await wait(300);
 if (errs.length) { fail += errs.length; console.log("async fouten:", errs.slice(0, 5)); }
 console.log(fail ? `${fail} fout(en)` : "alles ok");

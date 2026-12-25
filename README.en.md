@@ -162,7 +162,7 @@ The sensors below are only a fallback (when something is not in your Energy sett
 
 `grid_import_today`, `grid_export_today`, `power_cost_today`, `power_balance_today`, `gas_today`, `gas_price`, `gas_stat` (gas meter with statistics), `outside_temp`, `water_today` (m³), `water_flow` (L/min), `water_price`, `water_stat` (water meter with statistics).
 
-Optional: `gas_price_tomorrow` is a sensor with the estimated all-in gas price in €/m³ for tomorrow at 06:00. The sensor must only provide current forecasts. The gas block displays the current price, estimate and difference; if `gas_price` has a valid price interval starting tomorrow at 06:00, the confirmed price is displayed instead. Without this option the gas block is unchanged.
+Optional: `gas_price_tomorrow` is a sensor with the estimated all-in gas price in €/m³ for tomorrow at 06:00. The sensor must only provide current forecasts. The gas block displays the current price, estimate and difference; if `gas_price` has a valid price interval starting tomorrow at 06:00, the confirmed price is displayed instead. Without this option the gas block is unchanged. Between midnight and 06:00 the upcoming gas price remains visible, labelled Vandaag vanaf 06:00 (today from 06:00).
 
 ### Heating advice: gas or heat pump?
 With `heat_advice: true` the header shows an icon telling whether heating with gas (boiler) or with the heat pump/air conditioner is cheaper right now. Tap it for a popup comparing **now**, the **next 4 hours**, the **next 12 hours** and the **next 24 hours** (while tomorrow's prices are not known yet: the **rest of today**), each with how certain it is. If the cheapest option changes within a period it says *Wisselen* (switch) with the split.

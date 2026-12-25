@@ -406,7 +406,7 @@ class FlowattCard extends HTMLElement {
           <div class="bigprice" data-more="gas_today"><b id="gasnow">–</b><span>m³ vandaag</span><small id="gasnowsub"></small></div>
           ${c.gas_price_tomorrow ? `<div class="gas-next" id="gasnext">
             <div><small>Gasprijs nu</small><b id="gaspricecurrent">–</b></div>
-            <div><small>Morgen vanaf 06:00</small><b id="gaspricenext">–</b><small id="gaspricesource">Nog niet bekend</small></div>
+            <div><small id="gasnextlabel">Morgen vanaf 06:00</small><b id="gaspricenext">–</b><small id="gaspricesource">Nog niet bekend</small></div>
           </div>` : ""}
           <div class="chart tall" id="gaschart"></div>
           <div class="axis" id="gasaxis"></div>
@@ -997,7 +997,9 @@ class FlowattCard extends HTMLElement {
     catch { fmt = new Intl.DateTimeFormat("en-CA", options); }
     const parts = (date) => Object.fromEntries(fmt.formatToParts(date).map(({ type, value }) => [type, value]));
     const today = parts(new Date());
-    const tomorrow = new Date(Date.UTC(+today.year, +today.month - 1, +today.day + 1)).toISOString().slice(0, 10);
+    const beforeSix = Number(today.hour) < 6;
+    const nextGasDay = new Date(Date.UTC(+today.year, +today.month - 1, +today.day + (beforeSix ? 0 : 1))).toISOString().slice(0, 10);
+    this._set("#gasnextlabel", beforeSix ? "Vandaag vanaf 06:00" : "Morgen vanaf 06:00");
     const prices = this._st(c.gas_price)?.attributes?.prices;
     if (Array.isArray(prices)) {
       for (const p of prices) {
@@ -1005,7 +1007,7 @@ class FlowattCard extends HTMLElement {
         const raw = p?.price ?? p?.value, price = raw === "" || raw == null ? NaN : Number(raw);
         if (!Number.isFinite(+from) || !Number.isFinite(+till) || till <= from || !Number.isFinite(price)) continue;
         const t = parts(from);
-        if (`${t.year}-${t.month}-${t.day}` === tomorrow && t.hour === "06" && t.minute === "00") {
+        if (`${t.year}-${t.month}-${t.day}` === nextGasDay && t.hour === "06" && t.minute === "00") {
           next = price; source = "Definitief"; break;
         }
       }

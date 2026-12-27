@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 (alpha)
+- Gasblok: de prijs bij "vandaag" in de grafiek is weer het tarief van de gasprijs-sensor, net als bij de andere dagen. Sinds 0.4.0 was het gaskosten ÷ m³ van vandaag, en dat geeft bij weinig verbruik een scheve prijs (bv. € 1,59 bij een tarief van € 1,557).
+- "€ … vandaag" en het weektotaal gebruiken voor vandaag de echte gaskosten uit de Energie-tab, als die er zijn.
+
 ## 0.4.0 (alpha)
 - **Dagtotalen en kosten zoals de Energie-tab.** Het blok "Stroom & gas" en de gas- en waterblokken halen verbruik en kosten van vandaag nu rechtstreeks uit de statistieken van je Energie-instellingen (`recorder/statistic_during_period`), van 00:00 tot het laatste hele uur. Daardoor lopen ze gelijk met de Energie-tab. Gaskosten zijn niet meer indicatief maar echt (tegen de uurprijs). In de kop staat tot hoe laat.
 - Werkt met het nieuwe en het oude formaat van de netbron; kostensensoren via `stat_cost`/`stat_compensation` of de door HA aangemaakte sensoren (`energy/info`).

@@ -3,7 +3,7 @@
  * Eén bestand, geen dependencies. Laden als resource: /local/flowatt/flowatt-card.js
  * Gebruik:  type: custom:flowatt-card   (alle entiteiten hebben defaults, overschrijfbaar)
  */
-const FW_VERSION = "0.4.0";
+const FW_VERSION = "0.4.1";
 
 const FW_DEFAULTS = {
   sections: ["header", "flow", "car", "solar", "prices", "usage", "water", "gas"],
@@ -1035,8 +1035,12 @@ class FlowattCard extends HTMLElement {
     this.shadowRoot.querySelectorAll('[data-tabs="gasrange"] button').forEach((b) => b.classList.toggle("on", +b.dataset.day === N));
     this.shadowRoot.querySelectorAll('[data-tabs="gasline"] button').forEach((b) => b.classList.toggle("on", b.dataset.day === lineMode));
     const TV = this._todayVals();
-    const todayM3 = TV.gas, curPrice = TV.gasCost !== null && TV.gas ? TV.gasCost / TV.gas : this._num(c.gas_price), curTemp = this._num(c.outside_temp);
-    const key = `${N}|${lineMode}|${todayM3}|${curPrice}|${curTemp}|${g ? Object.keys(g.m3).length : 0}|${this._lastQ}`;
+    // prijslijn: het tarief van de prijssensor, net als de andere dagen. Kosten ÷ m³ is bij weinig verbruik
+    // onnauwkeurig (afronding meterstand, kosten per uur) en dient alleen als terugval zonder prijssensor.
+    const costToday = TV.gasCost;
+    const todayM3 = TV.gas, curTemp = this._num(c.outside_temp);
+    const curPrice = this._num(c.gas_price) ?? (costToday !== null && todayM3 ? costToday / todayM3 : null);
+    const key = `${N}|${lineMode}|${todayM3}|${curPrice}|${costToday}|${curTemp}|${g ? Object.keys(g.m3).length : 0}|${this._lastQ}`;
     if (!g || key === this._gasKey) return;
     this._gasKey = key;
 
@@ -1114,7 +1118,9 @@ class FlowattCard extends HTMLElement {
     // kerncijfers
     const full = days.filter((d) => !d.isToday && d.m3 !== null);
     const tot = days.reduce((a, d) => a + (d.m3 || 0), 0);
-    const cost = days.reduce((a, d) => a + (d.m3 !== null && d.price !== null ? d.m3 * d.price : 0), 0);
+    // kosten vandaag zoals de Energie-tab ze rekent, als die er zijn
+    const dayCost = (d) => (d.isToday && costToday !== null ? costToday : d.m3 !== null && d.price !== null ? d.m3 * d.price : null);
+    const cost = days.reduce((a, d) => a + (dayCost(d) ?? 0), 0);
     const avg = full.length ? full.reduce((a, d) => a + d.m3, 0) / full.length : null;
     const td = days[days.length - 1];
     const maxDay = full.reduce((a, d) => (!a || d.m3 > a.m3 ? d : a), null);
@@ -1122,7 +1128,7 @@ class FlowattCard extends HTMLElement {
     const dd = full.filter((d) => d.temp !== null).reduce((a, d) => a + Math.max(0, 18 - d.temp), 0);
     const ddm3 = full.filter((d) => d.temp !== null).reduce((a, d) => a + d.m3, 0);
     this._set("#gasnow", td.m3 === null ? "–" : nl(td.m3, 2));
-    this._set("#gasnowsub", avg === null || td.m3 === null ? "" : `gem. ${nl(avg, 2)} m³/dag · ${td.price !== null ? `€ ${nl(td.m3 * td.price, 2)} vandaag` : ""}`);
+    this._set("#gasnowsub", avg === null || td.m3 === null ? "" : `gem. ${nl(avg, 2)} m³/dag · ${dayCost(td) !== null ? `€ ${nl(dayCost(td), 2)} vandaag` : ""}`);
     this._$("#gaschips").innerHTML =
       `<span class="chip">${N} dagen <b>${nl(tot, 1)} m³</b> · € ${nl(cost, 2)}</span>` +
       (maxDay ? `<span class="chip">Meeste <b>${nl(maxDay.m3, 1)} m³</b> op ${DAYS[new Date(maxDay.t).getDay()]} ${new Date(maxDay.t).getDate()} ${MONTHS[new Date(maxDay.t).getMonth()]}</span>` : "") +

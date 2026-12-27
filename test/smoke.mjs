@@ -133,6 +133,25 @@ for (const [naam, grid] of [
   } catch (e) { fail++; console.log(`FOUT dagtotalen ${naam}: ${e.message}`); }
   finally { restore(); }
 }
+
+// gasprijs vandaag in de grafiek = tarief van de prijssensor, niet kosten ÷ m³ (scheef bij weinig verbruik)
+{ const restore = freezeClock(10, 30);
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0); const y = d0.getTime() - 86400000;
+  const prefs = { energy_sources: [{ type: "gas", stat_energy_from: "sensor.gas", stat_cost: "sensor.gas_cost" }] };
+  const stats = { "sensor.gas": 0.04, "sensor.gas_cost": 0.0636 };
+  const h = { ...hass, states: { ...states, "sensor.gp": { state: "1.55694", attributes: {} } },
+    callWS: async (m) => m.type === "energy/get_prefs" ? prefs
+      : m.type === "recorder/statistic_during_period" ? { change: stats[m.statistic_id] }
+      : m.type === "recorder/statistics_during_period" ? { "sensor.gstat": [{ start: y, change: 0.9 }], "sensor.gp": [{ start: y, state: 1.55694 }] } : {} };
+  const el = document.createElement("flowatt-card"); document.body.appendChild(el);
+  try { el.setConfig({ sections: ["gas"], gas_stat: "sensor.gstat", gas_price: "sensor.gp" }); el.hass = h; await wait(100); el.hass = { ...h }; await wait(100);
+    const pl = [...el.shadowRoot.querySelectorAll("#gaschart .pl")].map((x) => x.textContent);
+    if (pl[pl.length - 1] !== "€ 1,56") throw new Error(`prijs vandaag ${pl.join(" | ")}`);
+    const sub = el.shadowRoot.querySelector("#gasnowsub")?.textContent || "";
+    if (!sub.includes("€ 0,06 vandaag")) throw new Error(`kosten vandaag: ${sub}`);
+    console.log("ok   gasprijs vandaag uit prijssensor");
+  } catch (e) { fail++; console.log(`FOUT gasprijs vandaag: ${e.message}`); }
+  finally { restore(); } }
 { // tussen 00:00 en 01:00: nog geen heel uur, dus 0 zonder statistieken op te vragen
   const restore = freezeClock(0, 20);
   let asked = 0;

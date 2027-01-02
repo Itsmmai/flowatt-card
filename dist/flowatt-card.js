@@ -3,7 +3,7 @@
  * Eén bestand, geen dependencies. Laden als resource: /local/flowatt/flowatt-card.js
  * Gebruik:  type: custom:flowatt-card   (alle entiteiten hebben defaults, overschrijfbaar)
  */
-const FW_VERSION = "0.4.1";
+const FW_VERSION = "0.5.0";
 
 const FW_DEFAULTS = {
   sections: ["header", "flow", "car", "solar", "prices", "usage", "water", "gas"],
@@ -37,7 +37,7 @@ const FW_DEFAULTS = {
   // de losse sensoren hieronder zijn alleen terugval, of met today_from_sensors: true
   today_from_sensors: false,
   grid_import_today: null, grid_export_today: null, power_cost_today: null,
-  power_balance_today: null, gas_today: null, gas_price: null,
+  power_balance_today: null, gas_today: null, gas_price: null, gas_price_tomorrow: null,
   standby_power: null, consumers_max: 30, consumers: [],
   // water
   water_today: null, water_flow: null, water_price: null, water_stat: null,
@@ -404,6 +404,10 @@ class FlowattCard extends HTMLElement {
           <h2><ha-icon icon="mdi:fire"></ha-icon>Gasverbruik
             <span class="tabs" data-tabs="gasrange"><button data-day="7" class="on">7 dagen</button><button data-day="30">30 dagen</button></span></h2>
           <div class="bigprice" data-more="gas_today"><b id="gasnow">–</b><span>m³ vandaag</span><small id="gasnowsub"></small></div>
+          ${c.gas_price_tomorrow ? `<div class="gas-next" id="gasnext">
+            <div><small>Gasprijs nu</small><b id="gaspricecurrent">–</b></div>
+            <div><small id="gasnextlabel">Morgen vanaf 06:00</small><div class="gas-price-inline"><b id="gaspricenext">–</b><span id="gaspricediff"></span></div></div>
+          </div>` : ""}
           <div class="chart tall" id="gaschart"></div>
           <div class="axis" id="gasaxis"></div>
           <div class="legend"><span><i class="c-gas"></i>Verbruik</span>
@@ -645,6 +649,7 @@ class FlowattCard extends HTMLElement {
     if (this._$("#pricechart")) this._renderPrices();
     if (this._config.heat_advice) this._renderHeat();
     if (this._$("#solarchart")) this._renderSolar();
+    if (this._$("#gasnext")) this._renderGasNext();
     if (this._$("#gaschart")) this._renderGas();
     if (this._$("#ulist")) this._renderUse();
     if (this._$("#waterchart")) this._renderWater();
@@ -979,6 +984,85 @@ class FlowattCard extends HTMLElement {
       this._gasKey = null;
       this._update();
     } catch (e) { /* geen statistieken */ }
+  }
+
+  _renderGasNext() {
+    const c = this._config;
+    // Accepteer alleen echte eindige getallen; Number(false) en Number(" ") mogen geen prijs van € 0 worden.
+    const priceValue = (raw) => {
+      if (typeof raw !== "number" && (typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw.trim()))) return null;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : null;
+    };
+    const timeValue = (raw) => {
+      // Tijdstippen moeten ondubbelzinnig zijn (ISO met tijdzone of epoch in milliseconden).
+      if (typeof raw !== "number" && (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(raw))) return null;
+      const d = new Date(raw);
+      return Number.isFinite(+d) ? d : null;
+    };
+    const gas = this._st(c.gas_price), forecast = this._st(c.gas_price_tomorrow);
+    const current = priceValue(gas?.state);
+    // Vergelijk kalenderdagen in de HA-tijdzone, ook op de dagen waarop de klok verspringt.
+    const options = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" };
+    const tz = this._hass?.config?.time_zone;
+    let fmt;
+    try { fmt = new Intl.DateTimeFormat("en-CA", { ...options, ...(tz ? { timeZone: tz } : {}) }); }
+    catch { fmt = new Intl.DateTimeFormat("en-CA", options); }
+    const parts = (date) => Object.fromEntries(fmt.formatToParts(date).map(({ type, value }) => [type, value]));
+    const day = (t) => t.year + "-" + t.month + "-" + t.day;
+    const targetDay = (t) => new Date(Date.UTC(+t.year, +t.month - 1, +t.day + (Number(t.hour) < 6 ? 0 : 1))).toISOString().slice(0, 10);
+    const startsAtSix = (d, target) => {
+      if (!d) return false;
+      const p = parts(d);
+      return day(p) === target && p.hour === "06" && p.minute === "00" && p.second === "00" && d.getUTCMilliseconds() === 0;
+    };
+    const now = new Date(), today = parts(now), nextGasDay = targetDay(today);
+    const dateLabel = Number(today.hour) < 6 ? "Vandaag vanaf 06:00" : "Morgen vanaf 06:00";
+
+    // Een expliciete doeldatum heeft voorrang. Voor bestaande sensoren zonder datum:
+    // leid de bedoelde gasdag af uit last_updated, zodat een oude schatting na 06:00 vervalt.
+    // Zonder expliciete datum moet de sensor zelf zorgen dat een nieuwe update niet alsnog oude data bevat.
+    const attrs = forecast?.attributes ?? {};
+    let forecastMatches = false;
+    if (Object.prototype.hasOwnProperty.call(attrs, "valid_from")) {
+      const valid = attrs.valid_from;
+      forecastMatches = typeof valid === "string" && /^\d{4}-\d{2}-\d{2}$/.test(valid)
+        ? valid === nextGasDay : startsAtSix(timeValue(valid), nextGasDay);
+    } else {
+      const updated = timeValue(forecast?.last_updated);
+      forecastMatches = updated !== null && updated <= now && targetDay(parts(updated)) === nextGasDay;
+    }
+    let next = forecastMatches ? priceValue(forecast?.state) : null;
+    let source = next === null ? "Nog niet bekend" : "Geschat";
+
+    // Alleen een geldig prijsinterval op de gewenste gasdag mag de schatting vervangen.
+    const prices = gas?.attributes?.prices;
+    if (Array.isArray(prices)) {
+      for (const p of prices) {
+        const from = timeValue(p?.from ?? p?.start), till = timeValue(p?.till ?? p?.end);
+        const price = priceValue(p?.price ?? p?.value);
+        if (!from || !till || till <= from || price === null) continue;
+        if (startsAtSix(from, nextGasDay)) {
+          next = price; source = "Definitief"; break;
+        }
+      }
+    }
+
+    const show = (v) => v === null ? "–" : "€ " + nl(v, 3) + "/m³";
+    this._set("#gaspricecurrent", show(current));
+    this._set("#gaspricenext", show(next));
+    const delta = next !== null && current !== null ? next - current : null;
+    const value = this._$("#gaspricenext");
+    value.classList.toggle("cheaper", delta !== null && delta < -0.0005);
+    value.classList.toggle("dearer", delta !== null && delta > 0.0005);
+    const cents = delta === null ? null : Math.abs(delta) * 100;
+    const diff = cents === null ? "" : cents < 0.05 ? "gelijk" : (delta < 0 ? "−" : "+") + nl(cents, cents < 0.5 ? 1 : 0) + " ct";
+    const change = this._$("#gaspricediff");
+    this._set("#gaspricediff", diff);
+    change.classList.toggle("cheaper", delta !== null && delta < -0.0005);
+    change.classList.toggle("dearer", delta !== null && delta > 0.0005);
+    this._set("#gasnextlabel", dateLabel + (source === "Geschat" ? " · geschat" : source === "Nog niet bekend" ? " · nog niet bekend" : ""));
+    this._$("#gasnext").title = source;
   }
 
   _renderGas() {
@@ -1943,6 +2027,15 @@ small { color:var(--mut); font-size:12px; }
 .bigprice b { font-size:26px; }
 .bigprice span { color:var(--mut); font-size:13px; }
 .bigprice small { margin-left:auto; }
+.gas-next { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:4px 0 10px; }
+.gas-next > div { background:var(--surface); border:1px solid var(--line); border-radius:10px; min-width:0; padding:7px 10px; display:flex; flex-direction:column; gap:3px; }
+.gas-next small { color:var(--mut); font-size:11px; }
+.gas-next b { font-size:16px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.gas-price-inline { display:flex; align-items:baseline; gap:5px; flex-wrap:wrap; }
+.gas-price-inline b { white-space:nowrap; }
+#gaspricediff { font-size:12px; font-weight:600; white-space:nowrap; color:var(--mut); }
+.gas-next b.cheaper, #gaspricediff.cheaper { color:var(--green); }
+.gas-next b.dearer, #gaspricediff.dearer { color:var(--red); }
 .b-norm { fill:var(--slate); opacity:.75; } .b-sun { fill:var(--yellow); } .b-cheap { fill:var(--teal); } .b-both { fill:var(--purple); } .b-now { fill:var(--strong); }
 .legend { display:flex; gap:14px; font-size:12px; color:var(--mut); margin-top:8px; flex-wrap:wrap; }
 .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
@@ -2205,7 +2298,7 @@ const FW_ENTITY_GROUPS = [
     ["water_price", "Waterprijs", FW_S], ["water_stat", "Watermeter (met statistiek)", FW_S],
   ]],
   ["gas", "Gas", [
-    ["gas_stat", "Gasmeter (met statistiek)", FW_S], ["gas_today", "Gas vandaag", FW_S], ["gas_price", "Gasprijs", FW_S], ["outside_temp", "Buitentemperatuur", FW_S],
+    ["gas_stat", "Gasmeter (met statistiek)", FW_S], ["gas_today", "Gas vandaag", FW_S], ["gas_price", "Gasprijs", FW_S], ["gas_price_tomorrow", "Geschatte gasprijs morgen (all-in)", FW_S], ["outside_temp", "Buitentemperatuur", FW_S],
   ]],
 ];
 const fwEsc = (t) => String(t ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));

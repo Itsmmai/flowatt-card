@@ -102,10 +102,14 @@ for (const [eur, want, allSure] of [[0.30, "hp", true], [0.90, "gas", true], [0.
 }
 // hele klok vastzetten (Date.now én new Date() zonder argumenten), daarna herstellen
 const RealDate = Date;
-const freezeClock = (h, m) => {
-  const d = new RealDate(); d.setHours(h, m, 0, 0); const fixed = d.getTime();
+const freezeAt = (time) => {
+  const fixed = new RealDate(time).getTime();
   globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [fixed])); } static now() { return fixed; } };
   return () => { globalThis.Date = RealDate; };
+};
+const freezeClock = (h, m) => {
+  const d = new RealDate(); d.setHours(h, m, 0, 0);
+  return freezeAt(d);
 };
 
 // dagtotalen uit de Energie-statistieken (zoals de Energie-tab), nieuw en oud netbron-formaat
@@ -192,6 +196,100 @@ for (const [naam, grid] of [
     inp.value = "3,4"; inp.dispatchEvent(new Event("change"));
     if (got?.cop_at_5 !== 3.4) throw new Error(`COP niet als getal opgeslagen: ${got?.cop_at_5}`);
     console.log("ok   editor verwarmingsadvies"); } catch (e) { fail++; console.log(`FOUT editor verwarmingsadvies: ${e.message}`); } }
+// Gasprijs morgen: zonder optie geen blok, bij schatting en bij definitieve
+// dagprijs correct label/verschil, oude gasdag telt niet als morgen.
+{
+  const restore = freezeClock(14, 30);
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate()+1); tomorrow.setHours(6,0,0,0);
+  const old = new Date(tomorrow); old.setDate(old.getDate()-1);
+  const slot = (from, price) => ({from:from.toISOString(), till:new Date(+from+3600000).toISOString(), price});
+  for (const [label, forecast, slots, expected, cls, enabled] of [
+    ["uit", "1.4", [], "", "", false],
+    ["wacht", "unavailable", [slot(old, 1.6)], "Nog niet bekend", "", true],
+    ["schatting", "1.4", [slot(old, 1.6)], "Geschat", "cheaper", true],
+    ["definitief", "1.4", [slot(tomorrow, 1.7)], "Definitief", "dearer", true],
+    ["definitief zonder schatting", "unavailable", [slot(tomorrow, 1.5)], "Definitief", "", true],
+  ]) {
+    const h = {...hass, states:{...states, "sensor.gp":{state:"1.5",attributes:{prices:slots}}, "sensor.pred":{state:forecast,attributes:{},last_updated:new Date().toISOString()}}};
+    const el = document.createElement("flowatt-gas-card"); document.body.appendChild(el);
+    try {
+      el.setConfig({gas_price:"sensor.gp", ...(enabled ? {gas_price_tomorrow:"sensor.pred"} : {})}); el.hass=h; await wait(60);
+      const box = el.shadowRoot.querySelector("#gasnext");
+      if (!!box !== enabled) throw new Error("blok zichtbaar/onzichtbaar onjuist");
+      if (enabled) {
+        const source = box.title;
+        const val = el.shadowRoot.querySelector("#gaspricenext");
+        if (!source.startsWith(expected)) throw new Error("bron " + source);
+        if (cls && (!val.classList.contains(cls) || !el.shadowRoot.querySelector("#gaspricediff").classList.contains(cls))) throw new Error("kleur ontbreekt");
+        if (label === "schatting" && (el.shadowRoot.querySelector("#gaspricediff").textContent !== "−10 ct" || !el.shadowRoot.querySelector("#gasnextlabel").textContent.endsWith("geschat"))) throw new Error("inline verschil of schatlabel ontbreekt");
+        if (label === "definitief" && !val.textContent.includes("1,700")) throw new Error("definitieve prijs niet gebruikt: " + val.textContent);
+        if (label === "wacht" && val.textContent !== "–") throw new Error("verouderde prijs getoond");
+      }
+      console.log("ok   gasprijs morgen " + label);
+    } catch (e) { fail++; console.log("FOUT gasprijs morgen " + label + ": " + e.message); }
+  }
+  restore();
+}
+{
+  const restore = freezeClock(1, 0);
+  const next = new Date(); next.setHours(6,0,0,0);
+  const h = {...hass, states:{...states,
+    "sensor.gp":{state:"1.578",attributes:{prices:[{from:next.toISOString(), till:new Date(+next+3600000).toISOString(), price:1.557}]}},
+    "sensor.pred":{state:"1.55698",attributes:{}}
+  }};
+  const el = document.createElement("flowatt-gas-card"); document.body.appendChild(el);
+  try {
+    el.setConfig({gas_price:"sensor.gp",gas_price_tomorrow:"sensor.pred"}); el.hass=h; await wait(60);
+    const t = (id) => el.shadowRoot.querySelector(id)?.textContent;
+    if (t("#gasnextlabel") !== "Vandaag vanaf 06:00" || el.shadowRoot.querySelector("#gasnext").title !== "Definitief" || !t("#gaspricenext").includes("1,557") || t("#gaspricediff") !== "−2 ct")
+      throw new Error("verkeerde gasdag na middernacht");
+    console.log("ok   gasprijs na middernacht");
+  } catch(e) { fail++; console.log("FOUT gasprijs na middernacht: " + e.message); }
+  finally { restore(); }
+}
+
+// Datum, tijdzone en prijsvalidatie: test vast op kalenderdata, onafhankelijk van de testmachine.
+{
+  const tz = { time_zone: "Europe/Amsterdam" };
+  const slot = (from, price, till = new RealDate(+new RealDate(from) + 3600000).toISOString()) => ({ from, till, price });
+  const forecast = (state, attributes = {}, last_updated) => ({ state, attributes, last_updated });
+  const start = "2027-01-03T06:00:00+01:00", before = "2027-01-03T05:59:59+01:00", after = "2027-01-03T06:00:00+01:00";
+  const previous = "2027-01-02T13:00:00+01:00", afternoon = "2027-01-02T14:00:00+01:00";
+  const cases = [
+    ["expliciete dag", afternoon, forecast("1.40", {valid_from:"2027-01-03"}), [], "Geschat", "Morgen vanaf 06:00 · geschat", "€ 1,400/m³", "−10 ct"],
+    ["expliciet tijdstip", afternoon, forecast("1.4", {valid_from:start}), [], "Geschat", "Morgen vanaf 06:00 · geschat", "€ 1,400/m³", "−10 ct"],
+    ["oude expliciete datum", afternoon, forecast("1.4", {valid_from:"2027-01-02"}, afternoon), [], "Nog niet bekend", "Morgen vanaf 06:00 · nog niet bekend", "–", ""],
+    ["legacy zonder tijdstempel", afternoon, forecast("1.4"), [], "Nog niet bekend", "Morgen vanaf 06:00 · nog niet bekend", "–", ""],
+    ["legacy vlak voor middernacht", "2027-01-02T23:59:59+01:00", forecast("1.4", {}, previous), [], "Geschat", "Morgen vanaf 06:00 · geschat", "€ 1,400/m³", "−10 ct"],
+    ["legacy na middernacht", "2027-01-03T00:00:00+01:00", forecast("1.4", {}, previous), [], "Geschat", "Vandaag vanaf 06:00 · geschat", "€ 1,400/m³", "−10 ct"],
+    ["legacy 05:59:59", before, forecast("1.4", {}, previous), [], "Geschat", "Vandaag vanaf 06:00 · geschat", "€ 1,400/m³", "−10 ct"],
+    ["legacy 06:00 stale", after, forecast("1.4", {}, previous), [], "Nog niet bekend", "Morgen vanaf 06:00 · nog niet bekend", "–", ""],
+    ["expliciet 06:00 stale", after, forecast("1.4", {valid_from:start}, after), [], "Nog niet bekend", "Morgen vanaf 06:00 · nog niet bekend", "–", ""],
+    ["nieuwe gasdag 06:00", after, forecast("1.4", {valid_from:"2027-01-04"}), [], "Geschat", "Morgen vanaf 06:00 · geschat", "€ 1,400/m³", "−10 ct"],
+    ["definitief vóór 06:00", before, forecast("1.4", {valid_from:"2027-01-03"}), [slot(start, 1.7)], "Definitief", "Vandaag vanaf 06:00", "€ 1,700/m³", "+20 ct"],
+    ["definitief na 06:00", after, forecast("1.4", {valid_from:"2027-01-04"}), [slot(start, 1.7), slot("2027-01-04T06:00:00+01:00", 1.6)], "Definitief", "Morgen vanaf 06:00", "€ 1,600/m³", "+10 ct"],
+    ["slot ongeldige prijzen", afternoon, forecast("1.4", {valid_from:"2027-01-03"}), [slot(start, false), slot(start, []), slot(start, " "), slot(start, "1.5abc"), slot(start, {}), slot(start, null)], "Geschat", "Morgen vanaf 06:00 · geschat", "€ 1,400/m³", "−10 ct"],
+    ["slot ongeldig interval", afternoon, forecast("1.4", {valid_from:"2027-01-03"}), [slot(start, 1.7, start), slot("2027-01-03T06:00:05+01:00", 1.8), slot("2027-01-03T06:00:00", 1.8, "2027-01-03T07:00:00+01:00")], "Geschat", "Morgen vanaf 06:00 · geschat", "€ 1,400/m³", "−10 ct"],
+    ["nul is geldige prijs", afternoon, forecast("unavailable"), [slot(start, 0)], "Definitief", "Morgen vanaf 06:00", "€ 0,000/m³", "−150 ct"],
+    ["ongeldige schatting", afternoon, forecast("1.4abc", {valid_from:"2027-01-03"}), [], "Nog niet bekend", "Morgen vanaf 06:00 · nog niet bekend", "–", ""],
+    ["zomertijd", "2027-03-27T14:00:00+01:00", forecast("1.4", {valid_from:"2027-03-28"}), [slot("2027-03-28T04:00:00Z", 1.7)], "Definitief", "Morgen vanaf 06:00", "€ 1,700/m³", "+20 ct"],
+    ["wintertijd", "2027-10-30T14:00:00+02:00", forecast("1.4", {valid_from:"2027-10-31"}), [slot("2027-10-31T05:00:00Z", 1.7)], "Definitief", "Morgen vanaf 06:00", "€ 1,700/m³", "+20 ct"],
+  ];
+  for (const [name, time, pred, prices, source, label, price, delta] of cases) {
+    const restore = freezeAt(time);
+    const h = {...hass, config:tz, states:{...states, "sensor.gp":{state:"1.5", attributes:{prices}}, "sensor.pred":pred}};
+    const el = document.createElement("flowatt-gas-card"); document.body.appendChild(el);
+    try {
+      el.setConfig({gas_price:"sensor.gp", gas_price_tomorrow:"sensor.pred"}); el.hass=h; await wait(60);
+      const t = (id) => el.shadowRoot.querySelector(id)?.textContent;
+      const got = [el.shadowRoot.querySelector("#gasnext").title,t("#gasnextlabel"),t("#gaspricenext"),t("#gaspricediff")];
+      const want = [source,label,price,delta];
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(JSON.stringify(got) + " verwacht " + JSON.stringify(want));
+      console.log("ok   gasdag " + name);
+    } catch(e) { fail++; console.log("FOUT gasdag " + name + ": " + e.message); }
+    finally { el.remove(); restore(); }
+  }
+}
 await wait(300);
 if (errs.length) { fail += errs.length; console.log("async fouten:", errs.slice(0, 5)); }
 console.log(fail ? `${fail} fout(en)` : "alles ok");

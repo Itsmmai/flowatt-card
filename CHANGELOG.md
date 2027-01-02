@@ -5,6 +5,7 @@
 - Staat de definitieve prijs al in het attribuut `prices` van `gas_price`, dan wordt die getoond in plaats van de schatting.
 - Tussen middernacht en 06:00 blijft de eerstvolgende gasprijs zichtbaar als "Vandaag vanaf 06:00".
 - Ook te kiezen in de visuele editor onder Gas. Zonder deze optie blijft het gasblok zoals het was.
+- Voorspellingen worden aan de eerstvolgende gasdag gekoppeld (via `valid_from` of `last_updated`); oude of ongeldige prijsgegevens worden niet als nieuwe prijs getoond. De gasdaggrenzen gebruiken de HA-tijdzone, ook rond zomer- en wintertijd.
 
 ## 0.4.1 (alpha)
 - Gasblok: de prijs bij "vandaag" in de grafiek is weer het tarief van de gasprijs-sensor, net als bij de andere dagen. Sinds 0.4.0 was het gaskosten ÷ m³ van vandaag, en dat geeft bij weinig verbruik een scheve prijs (bv. € 1,59 bij een tarief van € 1,557).

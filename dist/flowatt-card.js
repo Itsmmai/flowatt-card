@@ -987,32 +987,68 @@ class FlowattCard extends HTMLElement {
   }
 
   _renderGasNext() {
-    const c = this._config, current = this._num(c.gas_price);
-    let next = this._num(c.gas_price_tomorrow), source = next === null ? "Nog niet bekend" : "Geschat";
-    // Vergelijk kalenderdagen in de HA-tijdzone; alleen de echte gasdag vanaf 06:00 telt.
-    const options = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+    const c = this._config;
+    // Accepteer alleen echte eindige getallen; Number(false) en Number(" ") mogen geen prijs van € 0 worden.
+    const priceValue = (raw) => {
+      if (typeof raw !== "number" && (typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw.trim()))) return null;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : null;
+    };
+    const timeValue = (raw) => {
+      // Tijdstippen moeten ondubbelzinnig zijn (ISO met tijdzone of epoch in milliseconden).
+      if (typeof raw !== "number" && (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(raw))) return null;
+      const d = new Date(raw);
+      return Number.isFinite(+d) ? d : null;
+    };
+    const gas = this._st(c.gas_price), forecast = this._st(c.gas_price_tomorrow);
+    const current = priceValue(gas?.state);
+    // Vergelijk kalenderdagen in de HA-tijdzone, ook op de dagen waarop de klok verspringt.
+    const options = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" };
     const tz = this._hass?.config?.time_zone;
     let fmt;
     try { fmt = new Intl.DateTimeFormat("en-CA", { ...options, ...(tz ? { timeZone: tz } : {}) }); }
     catch { fmt = new Intl.DateTimeFormat("en-CA", options); }
     const parts = (date) => Object.fromEntries(fmt.formatToParts(date).map(({ type, value }) => [type, value]));
-    const today = parts(new Date());
-    const beforeSix = Number(today.hour) < 6;
-    const nextGasDay = new Date(Date.UTC(+today.year, +today.month - 1, +today.day + (beforeSix ? 0 : 1))).toISOString().slice(0, 10);
-    const dateLabel = beforeSix ? "Vandaag vanaf 06:00" : "Morgen vanaf 06:00";
-    const prices = this._st(c.gas_price)?.attributes?.prices;
+    const day = (t) => t.year + "-" + t.month + "-" + t.day;
+    const targetDay = (t) => new Date(Date.UTC(+t.year, +t.month - 1, +t.day + (Number(t.hour) < 6 ? 0 : 1))).toISOString().slice(0, 10);
+    const startsAtSix = (d, target) => {
+      if (!d) return false;
+      const p = parts(d);
+      return day(p) === target && p.hour === "06" && p.minute === "00" && p.second === "00" && d.getUTCMilliseconds() === 0;
+    };
+    const now = new Date(), today = parts(now), nextGasDay = targetDay(today);
+    const dateLabel = Number(today.hour) < 6 ? "Vandaag vanaf 06:00" : "Morgen vanaf 06:00";
+
+    // Een expliciete doeldatum heeft voorrang. Voor bestaande sensoren zonder datum:
+    // leid de bedoelde gasdag af uit last_updated, zodat een oude schatting na 06:00 vervalt.
+    // Zonder expliciete datum moet de sensor zelf zorgen dat een nieuwe update niet alsnog oude data bevat.
+    const attrs = forecast?.attributes ?? {};
+    let forecastMatches = false;
+    if (Object.prototype.hasOwnProperty.call(attrs, "valid_from")) {
+      const valid = attrs.valid_from;
+      forecastMatches = typeof valid === "string" && /^\d{4}-\d{2}-\d{2}$/.test(valid)
+        ? valid === nextGasDay : startsAtSix(timeValue(valid), nextGasDay);
+    } else {
+      const updated = timeValue(forecast?.last_updated);
+      forecastMatches = updated !== null && updated <= now && targetDay(parts(updated)) === nextGasDay;
+    }
+    let next = forecastMatches ? priceValue(forecast?.state) : null;
+    let source = next === null ? "Nog niet bekend" : "Geschat";
+
+    // Alleen een geldig prijsinterval op de gewenste gasdag mag de schatting vervangen.
+    const prices = gas?.attributes?.prices;
     if (Array.isArray(prices)) {
       for (const p of prices) {
-        const from = new Date(p?.from ?? p?.start ?? ""), till = new Date(p?.till ?? p?.end ?? "");
-        const raw = p?.price ?? p?.value, price = raw === "" || raw == null ? NaN : Number(raw);
-        if (!Number.isFinite(+from) || !Number.isFinite(+till) || till <= from || !Number.isFinite(price)) continue;
-        const t = parts(from);
-        if (`${t.year}-${t.month}-${t.day}` === nextGasDay && t.hour === "06" && t.minute === "00") {
+        const from = timeValue(p?.from ?? p?.start), till = timeValue(p?.till ?? p?.end);
+        const price = priceValue(p?.price ?? p?.value);
+        if (!from || !till || till <= from || price === null) continue;
+        if (startsAtSix(from, nextGasDay)) {
           next = price; source = "Definitief"; break;
         }
       }
     }
-    const show = (v) => v === null ? "–" : `€ ${nl(v, 3)}/m³`;
+
+    const show = (v) => v === null ? "–" : "€ " + nl(v, 3) + "/m³";
     this._set("#gaspricecurrent", show(current));
     this._set("#gaspricenext", show(next));
     const delta = next !== null && current !== null ? next - current : null;
@@ -1020,12 +1056,12 @@ class FlowattCard extends HTMLElement {
     value.classList.toggle("cheaper", delta !== null && delta < -0.0005);
     value.classList.toggle("dearer", delta !== null && delta > 0.0005);
     const cents = delta === null ? null : Math.abs(delta) * 100;
-    const diff = cents === null ? "" : cents < 0.05 ? "gelijk" : `${delta < 0 ? "−" : "+"}${nl(cents, cents < 0.5 ? 1 : 0)} ct`;
+    const diff = cents === null ? "" : cents < 0.05 ? "gelijk" : (delta < 0 ? "−" : "+") + nl(cents, cents < 0.5 ? 1 : 0) + " ct";
     const change = this._$("#gaspricediff");
     this._set("#gaspricediff", diff);
     change.classList.toggle("cheaper", delta !== null && delta < -0.0005);
     change.classList.toggle("dearer", delta !== null && delta > 0.0005);
-    this._set("#gasnextlabel", dateLabel + (source === "Geschat" ? " · geschat" : ""));
+    this._set("#gasnextlabel", dateLabel + (source === "Geschat" ? " · geschat" : source === "Nog niet bekend" ? " · nog niet bekend" : ""));
     this._$("#gasnext").title = source;
   }
 
